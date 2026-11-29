@@ -117,6 +117,8 @@ export const adminResourceSchema = z.object({
   sampleStoragePath: z.string().trim().max(300).optional().nullable(),
   samplePageCount: z.coerce.number().int().min(0).max(30).optional().nullable(),
   adShortlinkUrl: safeOptionalUrl,
+  paymentUrl: safeOptionalUrl,
+  priceInr: z.coerce.number().int().min(0).max(99999).optional().nullable(),
   fileFormat: z.string().trim().min(2).max(16).default("PDF"),
   fileSizeLabel: z.string().trim().min(1).max(32).default("1.5 MB"),
   pageCount: z.coerce.number().int().min(1).max(5000).optional().nullable(),

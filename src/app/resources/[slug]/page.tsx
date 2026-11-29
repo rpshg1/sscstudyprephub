@@ -488,6 +488,8 @@ export default async function ResourceDetailPage({
                   isLoggedIn={false}
                   bookCredits={0}
                   adProvider={resource.adProvider}
+                  paymentUrl={resource.paymentUrl}
+                  priceInr={resource.priceInr}
                 />
               </div>
 

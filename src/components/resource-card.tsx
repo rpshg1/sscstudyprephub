@@ -40,6 +40,11 @@ export function ResourceCard({ resource }: { resource: PublicResource }) {
       <div className="flex flex-1 flex-col p-4">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={accessTone}>{accessLabel}</Badge>
+          {resource.paymentUrl && (
+            <Badge tone="green">
+              {resource.priceInr ? `₹${resource.priceInr} Buy Option` : "Direct Buy Option"}
+            </Badge>
+          )}
           <Badge tone="slate">{formatExamLabel(resource.examCategory)}</Badge>
         </div>
 

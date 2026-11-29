@@ -64,6 +64,12 @@ export async function PATCH(
           : parsed.adShortlinkUrl !== undefined
             ? { adShortlinkUrl: parsed.adShortlinkUrl || null }
             : {}),
+        ...(parsed.paymentUrl !== undefined
+          ? { paymentUrl: parsed.paymentUrl || null }
+          : {}),
+        ...(parsed.priceInr !== undefined
+          ? { priceInr: parsed.priceInr ?? null }
+          : {}),
         ...(parsed.fileFormat !== undefined ? { fileFormat: parsed.fileFormat } : {}),
         ...(parsed.fileSizeLabel !== undefined ? { fileSizeLabel: parsed.fileSizeLabel } : {}),
         ...(parsed.pageCount !== undefined ? { pageCount: parsed.pageCount ?? null } : {}),

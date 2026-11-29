@@ -31,6 +31,8 @@ export const PUBLIC_RESOURCE_SELECT = {
   fileSizeLabel: true,
   pageCount: true,
   samplePageCount: true,
+  paymentUrl: true,
+  priceInr: true,
   authorSource: true,
   author: true,
   publisher: true,

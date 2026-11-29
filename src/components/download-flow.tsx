@@ -30,6 +30,8 @@ interface DownloadFlowProps {
   isLoggedIn: boolean;
   bookCredits: number;
   adProvider: AdProviderStatus;
+  paymentUrl?: string | null;
+  priceInr?: number | null;
 }
 
 export function DownloadFlow({
@@ -41,6 +43,8 @@ export function DownloadFlow({
   isLoggedIn: initialIsLoggedIn,
   bookCredits: initialBookCredits,
   adProvider,
+  paymentUrl,
+  priceInr,
 }: DownloadFlowProps) {
   const router = useRouter();
   const [accessSummary, setAccessSummary] = useState(initialAccessSummary);
@@ -265,81 +269,164 @@ export function DownloadFlow({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-3">
-        {isLifetimeOrFreeDirect ? (
-          <Button
-            size="lg"
-            className="flex-1 min-h-11"
-            onClick={() => handleDirectOrCreditDownload(false)}
-            disabled={loadingDownload}
-          >
-            {loadingDownload ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
+      {/* Dual Options: Free Ad-Supported Download vs Direct Purchase (Zero Ads) */}
+      {accessType === "AD_SUPPORTED" && !isLifetimeOrFreeDirect && paymentUrl ? (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {/* Option 1: Ad-Supported Free Download (ShrinkMe.io) */}
+            <div className="flex flex-col justify-between rounded-xl border border-blue-200 bg-blue-50/60 p-4 transition-all hover:border-blue-300">
+              <div className="space-y-1.5 mb-4">
+                <div className="flex items-center justify-between">
+                  <Badge tone="blue">Option 1: Free</Badge>
+                  <span className="text-[11px] font-bold text-blue-700">100% Free</span>
+                </div>
+                <h4 className="text-sm font-bold text-[#101B33]">Free Download (Watch Ad)</h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Complete a short advertisement view via ShrinkMe to unlock and download this PDF without paying.
+                </p>
+              </div>
+              <Button
+                size="lg"
+                className="w-full min-h-11 bg-[#2563EB] hover:bg-[#1D4ED8]"
+                onClick={handleOpenAdModal}
+                disabled={loadingDownload}
+              >
+                <Download className="h-4 w-4" />
+                Download Free (Watch Ad)
+              </Button>
+            </div>
+
+            {/* Option 2: Direct Purchase (Instant Download, Zero Ads) */}
+            <div className="flex flex-col justify-between rounded-xl border border-emerald-300 bg-emerald-50/70 p-4 transition-all hover:border-emerald-400">
+              <div className="space-y-1.5 mb-4">
+                <div className="flex items-center justify-between">
+                  <Badge tone="green">Option 2: Direct Buy</Badge>
+                  <span className="text-xs font-bold text-emerald-800">
+                    {priceInr ? `₹${priceInr}` : "Instant Access"}
+                  </span>
+                </div>
+                <h4 className="text-sm font-bold text-[#101B33]">Instant Access (No Ads)</h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Skip all advertisements entirely. Buy once via secure payment link for direct download.
+                </p>
+              </div>
+              <a
+                href={paymentUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors shadow-xs"
+              >
+                <ExternalLink className="h-4 w-4" />
+                {priceInr ? `Buy Direct (₹${priceInr})` : "Buy Direct (Instant Download)"}
+              </a>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-500">
+            <span>Watch an advertisement to unlock this PDF.</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleToggleSave}
+              disabled={savingBookmark}
+            >
+              <Bookmark
+                className={`h-4 w-4 ${saved ? "fill-[#2563EB] text-[#2563EB]" : "text-slate-500"}`}
+              />
+              {saved ? "Saved" : "Save Bookmark"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col sm:flex-row gap-3">
+          {isLifetimeOrFreeDirect ? (
+            <Button
+              size="lg"
+              className="flex-1 min-h-11"
+              onClick={() => handleDirectOrCreditDownload(false)}
+              disabled={loadingDownload}
+            >
+              {loadingDownload ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              {accessSummary.unlockReason === "LIFETIME_PREMIUM" ||
+              accessSummary.unlockReason === "ALREADY_UNLOCKED"
+                ? "Download PDF"
+                : accessType === "FREE"
+                  ? "Download Free PDF (No Ads)"
+                  : "Download Now"}
+            </Button>
+          ) : accessType === "AD_SUPPORTED" ? (
+            <Button
+              size="lg"
+              className="flex-1 min-h-11"
+              onClick={handleOpenAdModal}
+              disabled={loadingDownload}
+            >
               <Download className="h-4 w-4" />
-            )}
-            {accessSummary.unlockReason === "LIFETIME_PREMIUM" ||
-            accessSummary.unlockReason === "ALREADY_UNLOCKED"
-              ? "Download PDF"
-              : accessType === "FREE"
-                ? "Download Free PDF (No Ads)"
-                : "Download Now"}
-          </Button>
-        ) : accessType === "AD_SUPPORTED" ? (
-          <Button
-            size="lg"
-            className="flex-1 min-h-11"
-            onClick={handleOpenAdModal}
-            disabled={loadingDownload}
-          >
-            <Download className="h-4 w-4" />
-            Download Now
-          </Button>
-        ) : SUBSCRIPTIONS_ENABLED && accessSummary.canUnlockWithCredit ? (
-          <Button
-            size="lg"
-            className="flex-1 min-h-11"
-            onClick={() => handleDirectOrCreditDownload(true)}
-            disabled={loadingDownload}
-          >
-            {loadingDownload ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Coins className="h-4 w-4" />
-            )}
-            Unlock with 1 Book Credit ({bookCredits} left)
-          </Button>
-        ) : (
-          <Link
-            href="/library"
-            className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[#101B33] px-6 text-sm font-semibold text-white hover:bg-[#1B2B4F] transition-colors"
-          >
-            <Crown className="h-4 w-4 text-blue-300" />
-            {SUBSCRIPTIONS_ENABLED
-              ? isLoggedIn
-                ? "Unlock with ₹59 Pass or ₹300 Lifetime"
-                : "Login or Upgrade to Download"
-              : "Browse Free Resources in Library"}
-          </Link>
-        )}
+              Download Now
+            </Button>
+          ) : SUBSCRIPTIONS_ENABLED && accessSummary.canUnlockWithCredit ? (
+            <Button
+              size="lg"
+              className="flex-1 min-h-11"
+              onClick={() => handleDirectOrCreditDownload(true)}
+              disabled={loadingDownload}
+            >
+              {loadingDownload ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Coins className="h-4 w-4" />
+              )}
+              Unlock with 1 Book Credit ({bookCredits} left)
+            </Button>
+          ) : (
+            <Link
+              href="/library"
+              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[#101B33] px-6 text-sm font-semibold text-white hover:bg-[#1B2B4F] transition-colors"
+            >
+              <Crown className="h-4 w-4 text-blue-300" />
+              {SUBSCRIPTIONS_ENABLED
+                ? isLoggedIn
+                  ? "Unlock with ₹59 Pass or ₹300 Lifetime"
+                  : "Login or Upgrade to Download"
+                : "Browse Free Resources in Library"}
+            </Link>
+          )}
 
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          className="min-h-11"
-          onClick={handleToggleSave}
-          disabled={savingBookmark}
-        >
-          <Bookmark
-            className={`h-4 w-4 ${saved ? "fill-[#2563EB] text-[#2563EB]" : "text-slate-500"}`}
-          />
-          {saved ? "Saved" : "Save"}
-        </Button>
-      </div>
+          {paymentUrl && (
+            <a
+              href={paymentUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors shadow-xs"
+            >
+              <ExternalLink className="h-4 w-4" />
+              {priceInr ? `Buy Direct (₹${priceInr})` : "Buy Direct"}
+            </a>
+          )}
 
-      {/* Exact required subheading for free ad-supported resources when not unlocked/premium */}
-      {accessType === "AD_SUPPORTED" && !isLifetimeOrFreeDirect && (
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="min-h-11"
+            onClick={handleToggleSave}
+            disabled={savingBookmark}
+          >
+            <Bookmark
+              className={`h-4 w-4 ${saved ? "fill-[#2563EB] text-[#2563EB]" : "text-slate-500"}`}
+            />
+            {saved ? "Saved" : "Save"}
+          </Button>
+        </div>
+      )}
+
+      {/* Exact required subheading for free ad-supported resources when not unlocked/premium and no paymentUrl */}
+      {accessType === "AD_SUPPORTED" && !isLifetimeOrFreeDirect && !paymentUrl && (
         <p className="text-xs font-medium text-slate-600">
           Watch an advertisement to unlock this PDF.
         </p>

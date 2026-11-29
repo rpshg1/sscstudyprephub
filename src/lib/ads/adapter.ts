@@ -124,19 +124,25 @@ export async function shortenWithShrinkMeApi(targetUrl: string): Promise<string 
         `ssph_${generateOpaqueToken(6).replace(/[^a-zA-Z0-9]/g, "").slice(0, 10)}`
       );
     }
-    const response = await fetch(endpoint.toString(), {
-      method: "GET",
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as {
-      status?: string;
-      shortenedUrl?: string;
-    };
-    if (data.status === "success" && data.shortenedUrl) {
-      return data.shortenedUrl;
+    try {
+      const response = await fetch(endpoint.toString(), {
+        method: "GET",
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) return null;
+      const data = (await response.json()) as {
+        status?: string;
+        shortenedUrl?: string;
+      };
+      if (data.status === "success" && data.shortenedUrl) {
+        return data.shortenedUrl;
+      }
+      return null;
+    } catch (err) {
+      console.warn("[ShrinkMe] Shorten request failed:", err instanceof Error ? err.message : err);
+      return null;
     }
-    return null;
   };
 
   return (await tryShorten(true)) ?? (await tryShorten(false));

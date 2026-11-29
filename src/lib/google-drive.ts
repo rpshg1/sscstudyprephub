@@ -672,7 +672,14 @@ export async function syncGoogleDriveFolder(
         } else {
           job.progressText = `Creating ShrinkMe.io free link for ${file.name}...`;
           if (!adShortlinkUrl && process.env.SHRINKME_API_TOKEN?.trim()) {
-            adShortlinkUrl = await shortenWithShrinkMeApi(driveDirectUrl);
+            try {
+              adShortlinkUrl = await shortenWithShrinkMeApi(driveDirectUrl);
+            } catch (shrinkErr) {
+              console.warn(
+                `[DriveSync] ShrinkMe link creation skipped for ${file.name}:`,
+                shrinkErr instanceof Error ? shrinkErr.message : shrinkErr
+              );
+            }
           }
         }
 
@@ -752,8 +759,15 @@ export async function syncGoogleDriveFolder(
 
         importedSlugs.push(finalSlug);
       } catch (fileErr) {
+        console.error(`[DriveSync] Error importing ${file.name}:`, fileErr);
+        const causeMsg =
+          fileErr instanceof Error && fileErr.cause
+            ? ` [Cause: ${(fileErr.cause as Error).message || String(fileErr.cause)}]`
+            : "";
         const msg =
-          fileErr instanceof Error ? fileErr.message : "Unknown file sync error";
+          fileErr instanceof Error
+            ? `${fileErr.message}${causeMsg}`
+            : "Unknown file sync error";
         errors.push(`${file.name}: ${msg}`);
         job.errors = [...errors];
       }

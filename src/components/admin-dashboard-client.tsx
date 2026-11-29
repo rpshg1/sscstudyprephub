@@ -65,6 +65,8 @@ interface AdminProps {
     sampleStoragePath: string | null;
     samplePageCount: number | null;
     adShortlinkUrl: string | null;
+    paymentUrl: string | null;
+    priceInr: number | null;
     fileFormat: string;
     fileSizeLabel: string;
     pageCount: number | null;
@@ -188,6 +190,8 @@ const EMPTY_FORM = {
   sampleStoragePath: "",
   samplePageCount: "",
   adShortlinkUrl: "",
+  paymentUrl: "",
+  priceInr: "",
   fileFormat: "PDF",
   fileSizeLabel: "1.5 MB",
   pageCount: "",
@@ -249,6 +253,62 @@ export function AdminDashboardClient({
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; msg: string } | null>(
     null
   );
+
+  const [quickPaymentModal, setQuickPaymentModal] = useState<{
+    open: boolean;
+    resourceId: string;
+    resourceTitle: string;
+    paymentUrl: string;
+    priceInr: string;
+    saving: boolean;
+  }>({
+    open: false,
+    resourceId: "",
+    resourceTitle: "",
+    paymentUrl: "",
+    priceInr: "",
+    saving: false,
+  });
+
+  function openQuickPaymentModal(r: AdminProps["resources"][number]) {
+    setQuickPaymentModal({
+      open: true,
+      resourceId: r.id,
+      resourceTitle: r.title,
+      paymentUrl: r.paymentUrl || "",
+      priceInr: r.priceInr ? String(r.priceInr) : "",
+      saving: false,
+    });
+  }
+
+  async function handleSaveQuickPayment(e: React.FormEvent) {
+    e.preventDefault();
+    setQuickPaymentModal((prev) => ({ ...prev, saving: true }));
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/resources/${quickPaymentModal.resourceId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paymentUrl: quickPaymentModal.paymentUrl || null,
+          priceInr: quickPaymentModal.priceInr ? Number(quickPaymentModal.priceInr) : null,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setFeedback({ type: "err", msg: data.error || "Failed to update payment link." });
+        return;
+      }
+      setQuickPaymentModal((prev) => ({ ...prev, open: false }));
+      setFeedback({
+        type: "ok",
+        msg: `Payment link updated for "${quickPaymentModal.resourceTitle}".`,
+      });
+      router.refresh();
+    } finally {
+      setQuickPaymentModal((prev) => ({ ...prev, saving: false }));
+    }
+  }
 
   useEffect(() => {
     if (!syncingDrive) return;
@@ -353,6 +413,8 @@ export function AdminDashboardClient({
       sampleStoragePath: r.sampleStoragePath || "",
       samplePageCount: r.samplePageCount ? String(r.samplePageCount) : "",
       adShortlinkUrl: r.adShortlinkUrl || "",
+      paymentUrl: r.paymentUrl || "",
+      priceInr: r.priceInr ? String(r.priceInr) : "",
       fileFormat: r.fileFormat,
       fileSizeLabel: r.fileSizeLabel,
       pageCount: r.pageCount ? String(r.pageCount) : "",
@@ -670,6 +732,8 @@ export function AdminDashboardClient({
       sampleStoragePath: form.sampleStoragePath || null,
       samplePageCount: form.samplePageCount ? Number(form.samplePageCount) : null,
       adShortlinkUrl: form.adShortlinkUrl || null,
+      paymentUrl: form.paymentUrl || null,
+      priceInr: form.priceInr ? Number(form.priceInr) : null,
       fileFormat: form.fileFormat,
       fileSizeLabel: form.fileSizeLabel,
       pageCount: form.pageCount ? Number(form.pageCount) : null,
@@ -1149,6 +1213,43 @@ export function AdminDashboardClient({
               )}
             </div>
 
+            {/* Direct Purchase Payment Link (Zero-Ads Option) */}
+            <div className="md:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3 dark:border-emerald-800 dark:bg-emerald-950/20">
+              <div className="flex items-center gap-2">
+                <CreditCard className="h-4 w-4 text-emerald-600" />
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-950 dark:text-emerald-200">
+                  Direct Purchase Option (Payment Link)
+                </span>
+                <Badge tone="green">Optional Paid Link</Badge>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Provide a payment link (e.g. Razorpay Payment Page, Cosmofeed, Instamojo, UPI) to give students an instant ad-free purchase option alongside the free ShrinkMe ad-supported download.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Payment Link / URL
+                  </label>
+                  <Input
+                    value={form.paymentUrl}
+                    onChange={(e) => setForm({ ...form, paymentUrl: e.target.value })}
+                    placeholder="https://rzp.io/l/... or https://cosmofeed.com/..."
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Price in ₹ (INR)
+                  </label>
+                  <Input
+                    type="number"
+                    value={form.priceInr}
+                    onChange={(e) => setForm({ ...form, priceInr: e.target.value })}
+                    placeholder="e.g. 49"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div>
               <label className="mb-1 block text-xs font-semibold">
                 Cover Image URL (Optional)
@@ -1502,6 +1603,12 @@ export function AdminDashboardClient({
                     </Link>
                     <p className="text-xs text-slate-500">
                       {r.fileSizeLabel} • {r.adShortlinkUrl ? "ShrinkMe Linked" : r.storageType}
+                      {r.paymentUrl ? (
+                        <span className="ml-2 inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                          <CreditCard className="h-3 w-3" />
+                          {r.priceInr ? `₹${r.priceInr} Paid Link` : "Paid Link Active"}
+                        </span>
+                      ) : null}
                     </p>
                   </td>
                   <td className="py-3 pr-4 text-xs">
@@ -1552,6 +1659,20 @@ export function AdminDashboardClient({
                   </td>
                   <td className="py-3 text-right">
                     <div className="inline-flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant={r.paymentUrl ? "secondary" : "outline"}
+                        onClick={() => openQuickPaymentModal(r)}
+                        title={r.paymentUrl ? "Edit Payment Link" : "Add Payment Link"}
+                        className={
+                          r.paymentUrl
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            : ""
+                        }
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                        {r.paymentUrl ? "Paid Link" : "Pay Link"}
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
@@ -1861,6 +1982,98 @@ export function AdminDashboardClient({
             ))
           )}
         </Card>
+      )}
+
+      {/* QUICK PAYMENT LINK MODAL */}
+      {quickPaymentModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <CreditCard className="h-5 w-5 text-emerald-600" />
+                <h3 className="font-bold text-base text-[#101B33] dark:text-white">
+                  Set Book Payment Link
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickPaymentModal((prev) => ({ ...prev, open: false }))}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer text-sm font-semibold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
+              Set a direct purchase link for{" "}
+              <strong className="text-[#101B33] dark:text-white">
+                {quickPaymentModal.resourceTitle}
+              </strong>
+              . Students will see both this instant purchase option and the free ShrinkMe ad-supported option.
+            </p>
+
+            <form onSubmit={handleSaveQuickPayment} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Payment Link URL (Razorpay, Cosmofeed, Instamojo, UPI)
+                </label>
+                <Input
+                  value={quickPaymentModal.paymentUrl}
+                  onChange={(e) =>
+                    setQuickPaymentModal((prev) => ({
+                      ...prev,
+                      paymentUrl: e.target.value,
+                    }))
+                  }
+                  placeholder="https://rzp.io/l/... or https://cosmofeed.com/..."
+                  className="font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Book Price in ₹ (INR) (Optional)
+                </label>
+                <Input
+                  type="number"
+                  value={quickPaymentModal.priceInr}
+                  onChange={(e) =>
+                    setQuickPaymentModal((prev) => ({
+                      ...prev,
+                      priceInr: e.target.value,
+                    }))
+                  }
+                  placeholder="e.g. 49 or 99"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setQuickPaymentModal((prev) => ({ ...prev, open: false }))}
+                  disabled={quickPaymentModal.saving}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                  disabled={quickPaymentModal.saving}
+                >
+                  {quickPaymentModal.saving ? (
+                    <>
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    "Save Payment Link"
+                  )}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

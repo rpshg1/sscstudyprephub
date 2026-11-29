@@ -80,6 +80,8 @@ export async function POST(req: Request) {
         sampleStoragePath: parsed.sampleStoragePath || null,
         samplePageCount: parsed.samplePageCount ?? null,
         adShortlinkUrl: resolvedAdShortlink,
+        paymentUrl: parsed.paymentUrl || null,
+        priceInr: parsed.priceInr ?? null,
         fileFormat: parsed.fileFormat,
         fileSizeLabel: parsed.fileSizeLabel,
         pageCount: parsed.pageCount ?? null,
