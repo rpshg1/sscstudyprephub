@@ -491,6 +491,8 @@ test("Unified site-wide search matches case-insensitively across resources, mult
   assert.ok(scoreResourceMatch(samplePyq, "cgl tier 2 maths") > 0);
   assert.ok(scoreResourceMatch(samplePyq, "pyq 2024") > 0);
   assert.equal(scoreResourceMatch(samplePyq, "chsl 2019"), 0);
+  assert.equal(scoreResourceMatch(samplePyq, "syllabus"), 0);
+  assert.equal(scoreResourceMatch(samplePyq, "gk"), 0);
 
   // Quick tools & Typing curriculum matching
   const typingMatches = searchSiteQuickMatches("typing");
