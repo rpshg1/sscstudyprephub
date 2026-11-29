@@ -141,6 +141,7 @@ interface AdminProps {
     config: {
       configured: boolean;
       folderId: string | null;
+      pyqsFolderId?: string | null;
       authMode: string;
       serviceAccountEmail: string | null;
     };
@@ -248,6 +249,10 @@ export function AdminDashboardClient({
     Boolean(driveSync.activeJob?.running)
   );
   const [resettingBooks, setResettingBooks] = useState(false);
+  const [syncingPyqs, setSyncingPyqs] = useState(false);
+  const [resourceFilterType, setResourceFilterType] = useState<string>("ALL");
+  const [resourceSearch, setResourceSearch] = useState<string>("");
+  const [resourcePage, setResourcePage] = useState<number>(1);
   const [submittingIndexNow, setSubmittingIndexNow] = useState(false);
   const [activeJob, setActiveJob] = useState(driveSync.activeJob ?? null);
   const [autoPublishDrive, setAutoPublishDrive] = useState(false);
@@ -664,6 +669,65 @@ export function AdminDashboardClient({
       });
     } finally {
       setResettingBooks(false);
+    }
+  }
+
+  async function handleSyncPyqsNow(clearExistingPyqs = false) {
+    if (
+      clearExistingPyqs &&
+      !confirm(
+        "Remove existing PYQ entries and re-sync/re-categorize all papers from your Google Drive PYQS folder? (Books, Notes, and Roadmaps stay untouched.)"
+      )
+    ) {
+      return;
+    }
+    setSyncingPyqs(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/admin/drive-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "pyqs",
+          autoPublish: true,
+          clearExistingPyqs,
+        }),
+      });
+      const data = (await res.json()) as {
+        deletedOldPyqs?: number;
+        summary?: {
+          filesScanned: number;
+          filesImported: number;
+          filesSkipped: number;
+          errors: string[];
+        };
+        error?: string;
+      };
+      if (!res.ok) {
+        setFeedback({
+          type: "err",
+          msg: data.error || "PYQ Drive sync failed.",
+        });
+        return;
+      }
+      const imported = data.summary?.filesImported ?? 0;
+      const skipped = data.summary?.filesSkipped ?? 0;
+      const scanned = data.summary?.filesScanned ?? 0;
+      const errList = data.summary?.errors ?? [];
+      setFeedback({
+        type: errList.length > 0 && imported === 0 ? "err" : "ok",
+        msg: `PYQ Sync Complete: Scanned ${scanned} PDFs, imported ${imported} unique categorized papers (${skipped} duplicates/existing skipped)${
+          data.deletedOldPyqs ? `, cleared ${data.deletedOldPyqs} old entries` : ""
+        }.${errList.length > 0 ? ` Notes: ${errList.slice(0, 3).join("; ")}` : ""}`,
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        type: "err",
+        msg: "Request failed while syncing PYQ folder from Google Drive.",
+      });
+    } finally {
+      setSyncingPyqs(false);
     }
   }
 
@@ -1501,9 +1565,31 @@ export function AdminDashboardClient({
                 </Button>
                 <Button
                   type="button"
+                  onClick={() => handleSyncPyqsNow(false)}
+                  disabled={syncingPyqs || syncingDrive || resettingBooks}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                >
+                  {syncingPyqs ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CloudCog className="h-4 w-4" />
+                  )}
+                  {syncingPyqs ? "Syncing PYQs..." : "Sync PYQs from Drive"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleSyncPyqsNow(true)}
+                  disabled={syncingPyqs || syncingDrive || resettingBooks}
+                  className="border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                >
+                  Reset &amp; Re-Sync PYQs
+                </Button>
+                <Button
+                  type="button"
                   variant="danger"
                   onClick={handleResetBooksAndResyncDrive}
-                  disabled={resettingBooks || syncingDrive}
+                  disabled={resettingBooks || syncingDrive || syncingPyqs}
                 >
                   {resettingBooks ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1570,9 +1656,12 @@ export function AdminDashboardClient({
                 </p>
               </div>
               <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
-                <p className="text-slate-500 font-semibold">Folder ID</p>
+                <p className="text-slate-500 font-semibold">Books / PYQS Folder ID</p>
                 <p className="mt-1 font-mono truncate text-[#101B33]">
                   {driveSync.config.folderId || "Not set in .env"}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500 truncate">
+                  PYQS: {driveSync.config.pyqsFolderId || "Auto-detects shared 'PYQS'"}
                 </p>
               </div>
               <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
@@ -1650,35 +1739,124 @@ export function AdminDashboardClient({
       )}
 
       {/* RESOURCES TAB */}
-      {tab === "resources" && (
+      {tab === "resources" && (() => {
+        const qLower = resourceSearch.trim().toLowerCase();
+        const filteredResources = resources.filter((r) => {
+          if (resourceFilterType !== "ALL" && r.resourceType !== resourceFilterType) {
+            return false;
+          }
+          if (qLower) {
+            const txt = `${r.title} ${r.subject} ${r.examCategory} ${r.category.name}`.toLowerCase();
+            if (!txt.includes(qLower)) return false;
+          }
+          return true;
+        });
+        const adminPageSize = 40;
+        const adminTotalPages = Math.max(1, Math.ceil(filteredResources.length / adminPageSize));
+        const safeAdminPage = Math.min(resourcePage, adminTotalPages);
+        const pageResources = filteredResources.slice(
+          (safeAdminPage - 1) * adminPageSize,
+          safeAdminPage * adminPageSize
+        );
+
+        const typeTabs = [
+          { key: "ALL", label: `All (${resources.length})` },
+          {
+            key: "BOOK",
+            label: `Books (${resources.filter((r) => r.resourceType === "BOOK").length})`,
+          },
+          {
+            key: "PYQ",
+            label: `PYQs (${resources.filter((r) => r.resourceType === "PYQ").length})`,
+          },
+          {
+            key: "ROADMAP",
+            label: `Roadmaps (${resources.filter((r) => r.resourceType === "ROADMAP").length})`,
+          },
+          {
+            key: "NOTES",
+            label: `Notes/Syllabus (${resources.filter((r) => r.resourceType === "NOTES").length})`,
+          },
+        ];
+
+        return (
         <Card className="p-5 overflow-x-auto space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3">
             <div>
               <h2 className="text-sm font-bold text-[#101B33]">
-                Manage Study Resources ({resources.length})
+                Manage Study Resources ({filteredResources.length} shown)
               </h2>
               <p className="text-xs text-slate-500">
-                Set a Direct Buy payment link on any book while keeping ShrinkMe free downloads active.
+                Set a Direct Buy payment link on any book/PYQ while keeping ShrinkMe free downloads active.
               </p>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleResetBooksAndResyncDrive}
-              disabled={resettingBooks || syncingDrive}
-              className="border-red-200 text-red-700 hover:bg-red-50"
-            >
-              {resettingBooks ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-              {resettingBooks
-                ? "Resetting & Syncing Drive..."
-                : "Remove Old Books & Resync Drive"}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => handleSyncPyqsNow(false)}
+                disabled={syncingPyqs || resettingBooks || syncingDrive}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                {syncingPyqs ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CloudCog className="h-3.5 w-3.5" />
+                )}
+                {syncingPyqs ? "Syncing PYQs..." : "Sync PYQs from Drive"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleResetBooksAndResyncDrive}
+                disabled={resettingBooks || syncingDrive || syncingPyqs}
+                className="border-red-200 text-red-700 hover:bg-red-50"
+              >
+                {resettingBooks ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                {resettingBooks
+                  ? "Resetting & Syncing Drive..."
+                  : "Remove Old Books & Resync Drive"}
+              </Button>
+            </div>
           </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1.5">
+              {typeTabs.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => {
+                    setResourceFilterType(t.key);
+                    setResourcePage(1);
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer border transition-colors ${
+                    resourceFilterType === t.key
+                      ? "border-[#101B33] bg-[#101B33] text-white"
+                      : "border-[#E2E8F0] bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="w-full sm:w-64">
+              <Input
+                value={resourceSearch}
+                onChange={(e) => {
+                  setResourceSearch(e.target.value);
+                  setResourcePage(1);
+                }}
+                placeholder="Search title, exam, or subject..."
+              />
+            </div>
+          </div>
+
           <table className="w-full text-left text-sm">
             <thead className="border-b border-[#E2E8F0] text-xs uppercase text-slate-500">
               <tr>
@@ -1691,7 +1869,7 @@ export function AdminDashboardClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
-              {resources.map((r) => (
+              {pageResources.map((r) => (
                 <tr key={r.id}>
                   <td className="py-3 pr-4">
                     <Link
@@ -1793,8 +1971,36 @@ export function AdminDashboardClient({
               ))}
             </tbody>
           </table>
+          {adminTotalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-[#E2E8F0] pt-3 text-xs text-slate-600">
+              <span>
+                Page <strong>{safeAdminPage}</strong> of <strong>{adminTotalPages}</strong>
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setResourcePage((p) => Math.max(1, p - 1))}
+                  disabled={safeAdminPage <= 1}
+                >
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setResourcePage((p) => Math.min(adminTotalPages, p + 1))}
+                  disabled={safeAdminPage >= adminTotalPages}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
-      )}
+        );
+      })()}
 
       {/* CATEGORIES TAB */}
       {tab === "categories" && (

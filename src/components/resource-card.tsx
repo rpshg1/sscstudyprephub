@@ -46,6 +46,12 @@ export function ResourceCard({ resource }: { resource: PublicResource }) {
             </Badge>
           )}
           <Badge tone="slate">{formatExamLabel(resource.examCategory)}</Badge>
+          {resource.yearPublished && resource.yearPublished > 2000 && (
+            <Badge tone="slate">{String(resource.yearPublished)}</Badge>
+          )}
+          {resource.edition && (
+            <Badge tone="slate">{resource.edition}</Badge>
+          )}
         </div>
 
         <Link

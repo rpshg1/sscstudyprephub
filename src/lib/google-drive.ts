@@ -4,7 +4,8 @@ import { shortenWithShrinkMeApi } from "@/lib/ads/adapter";
 import { inspectAndCreateSamplePdf } from "@/lib/pdf-sample";
 import { enrichBookMetadata } from "@/lib/metadata-enricher";
 import { validatePdfBuffer } from "@/lib/storage";
-import { ensureSyllabusCategory } from "@/lib/resources";
+import { ensurePyqCategory, ensureSyllabusCategory } from "@/lib/resources";
+import { classifyPyqPdf } from "@/lib/pyq-classifier";
 import {
   extractPaymentFields,
   mergePaymentIntoSeoMetadataJson,
@@ -18,6 +19,8 @@ interface DriveFileItem {
   modifiedTime?: string;
   description?: string;
   webViewLink?: string;
+  parents?: string[];
+  md5Checksum?: string;
   fromRoadmapsFolder?: boolean;
   fromSyllabusFolder?: boolean;
 }
@@ -79,12 +82,14 @@ export function extractDriveFolderId(raw: string | undefined): string {
 
 export function getGoogleDriveConfigStatus() {
   const folderId = extractDriveFolderId(process.env.GOOGLE_DRIVE_FOLDER_ID);
+  const pyqsFolderId = extractDriveFolderId(process.env.GOOGLE_DRIVE_PYQS_FOLDER_ID);
   const serviceAccount = getServiceAccountCreds();
   const apiKey = process.env.GOOGLE_DRIVE_API_KEY?.trim() || "";
 
   return {
     configured: Boolean(folderId && (serviceAccount || apiKey)),
     folderId: folderId || null,
+    pyqsFolderId: pyqsFolderId || null,
     authMode: serviceAccount ? "service_account" : apiKey ? "api_key" : "unconfigured",
     serviceAccountEmail: serviceAccount?.client_email || null,
   };
@@ -148,31 +153,53 @@ async function queryDriveFiles(
   q: string,
   fields: string,
   accessToken: string | null,
-  apiKey: string | undefined
+  apiKey: string | undefined,
+  options: { paginate?: boolean; orderBy?: string | null } = {}
 ): Promise<DriveFileItem[]> {
-  const url = new URL("https://www.googleapis.com/drive/v3/files");
-  url.searchParams.set("q", q);
-  url.searchParams.set("fields", fields);
-  url.searchParams.set("orderBy", "modifiedTime desc");
-  url.searchParams.set("pageSize", "100");
-  url.searchParams.set("supportsAllDrives", "true");
-  url.searchParams.set("includeItemsFromAllDrives", "true");
-  if (!accessToken && apiKey) {
-    url.searchParams.set("key", apiKey);
-  }
+  const out: DriveFileItem[] = [];
+  let pageToken = "";
+  const paginate = options.paginate ?? false;
+  const normalizedFields = paginate && !fields.includes("nextPageToken")
+    ? `nextPageToken,${fields}`
+    : fields;
 
-  const res = await fetch(url.toString(), {
-    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-    cache: "no-store",
-  });
+  do {
+    const url = new URL("https://www.googleapis.com/drive/v3/files");
+    url.searchParams.set("q", q);
+    url.searchParams.set("fields", normalizedFields);
+    if (options.orderBy !== null) {
+      url.searchParams.set("orderBy", options.orderBy ?? "modifiedTime desc");
+    }
+    url.searchParams.set("pageSize", paginate ? "1000" : "100");
+    url.searchParams.set("supportsAllDrives", "true");
+    url.searchParams.set("includeItemsFromAllDrives", "true");
+    if (pageToken) {
+      url.searchParams.set("pageToken", pageToken);
+    }
+    if (!accessToken && apiKey) {
+      url.searchParams.set("key", apiKey);
+    }
 
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Google Drive API list failed (${res.status}): ${body.slice(0, 240)}`);
-  }
+    const res = await fetch(url.toString(), {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      cache: "no-store",
+      signal: AbortSignal.timeout(25_000),
+    });
 
-  const data = (await res.json()) as { files?: DriveFileItem[] };
-  return data.files ?? [];
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`Google Drive API list failed (${res.status}): ${body.slice(0, 240)}`);
+    }
+
+    const data = (await res.json()) as {
+      files?: DriveFileItem[];
+      nextPageToken?: string;
+    };
+    out.push(...(data.files ?? []));
+    pageToken = paginate ? data.nextPageToken || "" : "";
+  } while (pageToken);
+
+  return out;
 }
 
 export async function listDriveFolderPdfs(): Promise<DriveFileItem[]> {
@@ -913,4 +940,389 @@ export async function registerDriveWatchWebhook(): Promise<{
 
   const data = (await res.json()) as { id: string; expiration: string };
   return { channelId: data.id, expiration: data.expiration };
+}
+
+const EXAM_ACCENT_COLORS: Record<string, string> = {
+  SSC_CGL: "#2563EB",
+  SSC_CHSL: "#059669",
+  SSC_MTS: "#7C3AED",
+  SSC_CPO: "#DC2626",
+  SSC_GD: "#D97706",
+  UPSSSC_PET: "#0D9488",
+  RRB_NTPC: "#0284C7",
+  ALL_SSC: "#1E40AF",
+};
+
+function formatByteSizeLabel(sizeStr: string | undefined): string {
+  const bytes = Number(sizeStr || 0);
+  if (!Number.isFinite(bytes) || bytes <= 0) return "PDF";
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1
+    ? `${mb.toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+export interface PyqSyncOptions {
+  autoPublish?: boolean;
+  clearExistingPyqs?: boolean;
+}
+
+/**
+ * Discovers the Drive PYQS folder (via `GOOGLE_DRIVE_PYQS_FOLDER_ID` or auto-discovery
+ * of shared/nested folders named PYQ/PYQS), recursively collects all PDFs with their
+ * folder paths, deduplicates identical papers by MD5 checksum, auto-classifies each
+ * paper by Exam, Year, Tier, Shift & Subject, and batch-imports them into the PYQ library.
+ */
+export async function syncPyqsFromDrive(
+  trigger = "manual_pyqs",
+  options: PyqSyncOptions = {}
+): Promise<DriveSyncSummary & { deletedOldPyqs?: number }> {
+  const autoPublish = options.autoPublish ?? true;
+  const clearExistingPyqs = options.clearExistingPyqs ?? false;
+  const errors: string[] = [];
+  const importedSlugs: string[] = [];
+  let filesScanned = 0;
+  let filesImported = 0;
+  const filesUpdated = 0;
+  let filesSkipped = 0;
+  let deletedOldPyqs = 0;
+
+  const job = getJobState();
+  job.running = true;
+  job.startedAt = new Date().toISOString();
+  job.finishedAt = null;
+  job.currentFile = null;
+  job.progressText = "Discovering PYQS folder & scanning exam papers in Google Drive...";
+  job.filesScanned = 0;
+  job.filesImported = 0;
+  job.filesUpdated = 0;
+  job.filesSkipped = 0;
+  job.errors = [];
+
+  try {
+    const accessToken = await getGoogleAccessToken();
+    const apiKey = process.env.GOOGLE_DRIVE_API_KEY?.trim();
+    if (!accessToken && !apiKey) {
+      throw new Error(
+        "Configure GOOGLE_SERVICE_ACCOUNT_JSON or GOOGLE_DRIVE_API_KEY in environment variables."
+      );
+    }
+
+    const explicitPyqsFolderId = extractDriveFolderId(
+      process.env.GOOGLE_DRIVE_PYQS_FOLDER_ID
+    );
+
+    const [allFolders, allPdfs] = await Promise.all([
+      queryDriveFiles(
+        "mimeType='application/vnd.google-apps.folder' and trashed=false",
+        "files(id,name,parents)",
+        accessToken,
+        apiKey,
+        { paginate: true, orderBy: null }
+      ),
+      queryDriveFiles(
+        "mimeType='application/pdf' and trashed=false",
+        "files(id,name,mimeType,size,modifiedTime,parents,md5Checksum)",
+        accessToken,
+        apiKey,
+        { paginate: true, orderBy: null }
+      ),
+    ]);
+
+    const folderMap = new Map(allFolders.map((f) => [f.id, f]));
+    const pyqRootIds = new Set<string>();
+    if (explicitPyqsFolderId) {
+      pyqRootIds.add(explicitPyqsFolderId);
+    }
+    for (const folder of allFolders) {
+      if (
+        /^(?:pyqs?|previous[\s_-]?year(?:s|[\s_-]?questions?)?)$/i.test(
+          folder.name.trim()
+        )
+      ) {
+        pyqRootIds.add(folder.id);
+      }
+    }
+
+    if (pyqRootIds.size === 0) {
+      throw new Error(
+        "No PYQS Google Drive folder found. Share a folder named 'PYQS' with your service account or set GOOGLE_DRIVE_PYQS_FOLDER_ID."
+      );
+    }
+
+    const resolveFolderPathInPyqTree = (
+      parentIds: string[] | undefined
+    ): string | null => {
+      let cur = parentIds?.[0];
+      const parts: string[] = [];
+      let reachedPyqRoot = false;
+      let guard = 0;
+      while (cur && guard < 12) {
+        if (pyqRootIds.has(cur)) {
+          const rootFolder = folderMap.get(cur);
+          parts.unshift(rootFolder?.name || "PYQS");
+          reachedPyqRoot = true;
+          break;
+        }
+        const f = folderMap.get(cur);
+        if (!f) break;
+        parts.unshift(f.name);
+        cur = f.parents?.[0];
+        guard += 1;
+      }
+      return reachedPyqRoot ? parts.join(" / ") : null;
+    };
+
+    const rawPyqEntries: Array<{ file: DriveFileItem; folderPath: string }> = [];
+    for (const pdf of allPdfs) {
+      const folderPath = resolveFolderPathInPyqTree(pdf.parents);
+      if (folderPath) {
+        rawPyqEntries.push({ file: pdf, folderPath });
+      }
+    }
+
+    // Prefer 10-Year / larger bundle entries first, then deduplicate by MD5 checksum
+    rawPyqEntries.sort((a, b) => {
+      const a10 = /10[\s_-]?year/i.test(a.folderPath) ? 0 : 1;
+      const b10 = /10[\s_-]?year/i.test(b.folderPath) ? 0 : 1;
+      if (a10 !== b10) return a10 - b10;
+      return a.file.name.localeCompare(b.file.name);
+    });
+
+    const dedupedByContent = new Map<string, { file: DriveFileItem; folderPath: string }>();
+    for (const entry of rawPyqEntries) {
+      const dedupeKey = entry.file.md5Checksum
+        ? `md5:${entry.file.md5Checksum}`
+        : `name:${entry.file.name.toLowerCase()}`;
+      if (!dedupedByContent.has(dedupeKey)) {
+        dedupedByContent.set(dedupeKey, entry);
+      }
+    }
+
+    const uniqueEntries = Array.from(dedupedByContent.values());
+    filesScanned = rawPyqEntries.length;
+    filesSkipped = rawPyqEntries.length - uniqueEntries.length;
+    job.filesScanned = filesScanned;
+    job.filesSkipped = filesSkipped;
+
+    if (clearExistingPyqs) {
+      const del = await prisma.resource.deleteMany({
+        where: { resourceType: "PYQ" },
+      });
+      deletedOldPyqs = del.count;
+    }
+
+    const pyqCategory = await ensurePyqCategory();
+
+    const existingRows = await prisma.resource.findMany({
+      select: { id: true, slug: true, driveFileId: true },
+    });
+    const existingDriveIds = new Set(
+      existingRows.map((r) => r.driveFileId).filter(Boolean) as string[]
+    );
+    const usedSlugs = new Set(existingRows.map((r) => r.slug));
+
+    const toInsert: Array<{
+      slug: string;
+      title: string;
+      description: string;
+      shortDescription: string;
+      examCategory:
+        | "SSC_CGL"
+        | "SSC_CHSL"
+        | "SSC_MTS"
+        | "SSC_CPO"
+        | "SSC_GD"
+        | "UPSSSC_PET"
+        | "RRB_NTPC"
+        | "ALL_SSC";
+      resourceType: "PYQ";
+      subject: string;
+      categoryId: string;
+      coverAccent: string;
+      storageType: "GOOGLE_DRIVE";
+      protectedFileUrl: string;
+      driveFileId: string;
+      driveModifiedTime: Date | null;
+      fileFormat: string;
+      fileSizeLabel: string;
+      authorSource: string;
+      yearPublished: number | null;
+      language: string;
+      edition: string | null;
+      difficulty: string;
+      genreJson: string;
+      subjectsJson: string;
+      examRelevanceJson: string;
+      tagsJson: string;
+      seoMetadataJson: string;
+      accessType: "AD_SUPPORTED";
+      isPublished: boolean;
+      isFeatured: boolean;
+      isDemo: boolean;
+    }> = [];
+
+    for (const { file, folderPath } of uniqueEntries) {
+      if (existingDriveIds.has(file.id)) {
+        filesSkipped += 1;
+        continue;
+      }
+
+      const classified = classifyPyqPdf({
+        fileName: file.name,
+        folderPath,
+      });
+
+      const baseSlug = toSlug(`${classified.title}-${classified.year || ""}`);
+      const slug = usedSlugs.has(baseSlug)
+        ? `${baseSlug.slice(0, 70)}-${file.id.slice(0, 6).toLowerCase()}`
+        : baseSlug;
+      usedSlugs.add(slug);
+
+      const seoMeta = {
+        title: classified.title,
+        shortDescription: classified.shortDescription,
+        genre: ["Previous Year Questions", classified.examLabel],
+        subject: [classified.subject],
+        examRelevance: [classified.examLabel],
+        tags: classified.tags,
+        pyqMeta: classified.pyqMeta,
+      };
+
+      toInsert.push({
+        slug,
+        title: classified.title,
+        description: classified.description,
+        shortDescription: classified.shortDescription,
+        examCategory: classified.examCategory,
+        resourceType: "PYQ",
+        subject: classified.subject,
+        categoryId: pyqCategory.id,
+        coverAccent: EXAM_ACCENT_COLORS[classified.examCategory] || "#2563EB",
+        storageType: "GOOGLE_DRIVE",
+        protectedFileUrl: buildDriveDirectDownloadUrl(file.id),
+        driveFileId: file.id,
+        driveModifiedTime: file.modifiedTime ? new Date(file.modifiedTime) : null,
+        fileFormat: "PDF",
+        fileSizeLabel: formatByteSizeLabel(file.size),
+        authorSource: `${classified.examLabel} Official Paper`,
+        yearPublished: classified.year,
+        language: "English",
+        edition: classified.tierRoman,
+        difficulty: "intermediate",
+        genreJson: JSON.stringify(["Previous Year Questions", classified.examLabel]),
+        subjectsJson: JSON.stringify([classified.subject]),
+        examRelevanceJson: JSON.stringify([classified.examLabel]),
+        tagsJson: JSON.stringify(classified.tags),
+        seoMetadataJson: JSON.stringify(seoMeta),
+        accessType: "AD_SUPPORTED",
+        isPublished: autoPublish,
+        isFeatured: false,
+        isDemo: false,
+      });
+      importedSlugs.push(slug);
+    }
+
+    job.progressText = `Importing ${toInsert.length} unique categorized PYQs into library...`;
+
+    const BATCH_SIZE = 50;
+    for (let i = 0; i < toInsert.length; i += BATCH_SIZE) {
+      const batch = toInsert.slice(i, i + BATCH_SIZE);
+      try {
+        const res = await prisma.resource.createMany({
+          data: batch,
+        });
+        filesImported += res.count;
+      } catch {
+        // Fallback row-by-row (protects against un-migrated PG enum values like UPSSSC_PET/RRB_NTPC)
+        for (const item of batch) {
+          try {
+            await prisma.resource.create({ data: item });
+            filesImported += 1;
+          } catch {
+            try {
+              await prisma.resource.create({
+                data: { ...item, examCategory: "ALL_SSC" },
+              });
+              filesImported += 1;
+            } catch (rowErr) {
+              errors.push(
+                `${item.title}: ${rowErr instanceof Error ? rowErr.message : "Insert failed"}`
+              );
+            }
+          }
+        }
+      }
+      job.filesImported = filesImported;
+    }
+
+    job.filesSkipped = filesSkipped;
+
+    await prisma.driveSyncLog.create({
+      data: {
+        trigger,
+        status: errors.length > 0 && filesImported === 0 ? "PARTIAL" : "SUCCESS",
+        filesScanned,
+        filesImported,
+        filesUpdated,
+        filesSkipped,
+        errorMessage: errors.length > 0 ? errors.join(" | ").slice(0, 1000) : null,
+        detailsJson: JSON.stringify({
+          mode: "pyqs",
+          uniquePapers: uniqueEntries.length,
+          deletedOldPyqs,
+          importedSlugs: importedSlugs.slice(0, 25),
+        }),
+      },
+    });
+
+    job.running = false;
+    job.finishedAt = new Date().toISOString();
+    job.currentFile = null;
+    job.progressText = `PYQ sync complete: ${filesImported} unique papers imported (${filesSkipped} duplicates/existing skipped).`;
+    job.errors = errors;
+
+    return {
+      status: "SUCCESS",
+      filesScanned,
+      filesImported,
+      filesUpdated,
+      filesSkipped,
+      deletedOldPyqs,
+      importedSlugs,
+      errors,
+    };
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "PYQ Drive sync failed";
+    job.running = false;
+    job.finishedAt = new Date().toISOString();
+    job.currentFile = null;
+    job.progressText = `PYQ sync failed: ${errMsg}`;
+    job.errors = [errMsg, ...errors];
+
+    await prisma.driveSyncLog
+      .create({
+        data: {
+          trigger,
+          status: "FAILED",
+          filesScanned,
+          filesImported,
+          filesUpdated,
+          filesSkipped,
+          errorMessage: errMsg.slice(0, 1000),
+        },
+      })
+      .catch(() => {});
+
+    return {
+      status: "FAILED",
+      filesScanned,
+      filesImported,
+      filesUpdated,
+      filesSkipped,
+      deletedOldPyqs,
+      importedSlugs,
+      errors: [errMsg, ...errors],
+    };
+  }
 }

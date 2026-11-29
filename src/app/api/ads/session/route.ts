@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { generateOpaqueToken } from "@/lib/crypto";
-import { getAdProviderStatus } from "@/lib/ads/adapter";
+import { getAdProviderStatus, shortenWithShrinkMeApi } from "@/lib/ads/adapter";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { handleZodError, jsonError } from "@/lib/api-helpers";
 
@@ -31,6 +31,7 @@ export async function POST(req: Request) {
         accessType: true,
         isPublished: true,
         adShortlinkUrl: true,
+        protectedFileUrl: true,
       },
     });
 
@@ -42,13 +43,43 @@ export async function POST(req: Request) {
       return jsonError("This resource does not use rewarded ad unlocks.", 400);
     }
 
-    const providerStatus = getAdProviderStatus(resource.adShortlinkUrl);
+    let resolvedAdShortlink = resource.adShortlinkUrl;
+    let providerStatus = getAdProviderStatus(resolvedAdShortlink);
     if (!providerStatus.isConfigured) {
       return NextResponse.json({
         configured: false,
         provider: providerStatus,
         sessionToken: null,
       });
+    }
+
+    // Lazy on-demand ShrinkMe shortening for bulk-synced PYQs & resources
+    if (
+      providerStatus.mode === "shrinkme" &&
+      !resolvedAdShortlink &&
+      resource.protectedFileUrl
+    ) {
+      resolvedAdShortlink = await shortenWithShrinkMeApi(resource.protectedFileUrl);
+      if (resolvedAdShortlink) {
+        await prisma.resource
+          .update({
+            where: { id: resource.id },
+            data: { adShortlinkUrl: resolvedAdShortlink },
+          })
+          .catch(() => {});
+        providerStatus = getAdProviderStatus(resolvedAdShortlink);
+      } else {
+        return NextResponse.json({
+          configured: false,
+          provider: {
+            ...providerStatus,
+            isConfigured: false,
+            message:
+              "Could not generate ShrinkMe.io shortlink right now. Please try again in a moment.",
+          },
+          sessionToken: null,
+        });
+      }
     }
 
     const user = await getCurrentUser();

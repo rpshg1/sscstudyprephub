@@ -166,6 +166,170 @@ export async function ensureSyllabusCategory() {
   });
 }
 
+export async function ensurePyqCategory() {
+  return prisma.category.upsert({
+    where: { slug: "previous-year-questions" },
+    update: {},
+    create: {
+      name: "Previous Year Questions",
+      slug: "previous-year-questions",
+      description:
+        "Solved TCS-pattern shift papers and previous year question compilations for SSC & govt exams.",
+      iconName: "History",
+      sortOrder: 3,
+      isActive: true,
+    },
+    select: { id: true, name: true, slug: true },
+  });
+}
+
+export interface PyqCatalogResult {
+  items: PublicResource[];
+  totalMatched: number;
+  totalAllPyqs: number;
+  page: number;
+  totalPages: number;
+  pageSize: number;
+  examCounts: Array<{ examCategory: string; count: number }>;
+  availableYears: number[];
+  availableTiers: string[];
+}
+
+export async function listPyqCatalog(filters: {
+  q?: string;
+  exam?: string;
+  year?: number | null;
+  tier?: string;
+  access?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+} = {}): Promise<PyqCatalogResult> {
+  const pageSize = Math.max(12, Math.min(48, filters.pageSize ?? 24));
+  const rawRows = await prisma.resource.findMany({
+    where: {
+      isPublished: true,
+      resourceType: "PYQ",
+    },
+    select: PUBLIC_RESOURCE_SELECT,
+    orderBy: [{ yearPublished: "desc" }, { createdAt: "desc" }],
+  });
+
+  const examCountsMap = new Map<string, number>();
+  for (const row of rawRows) {
+    examCountsMap.set(
+      row.examCategory,
+      (examCountsMap.get(row.examCategory) ?? 0) + 1
+    );
+  }
+  const examCounts = Array.from(examCountsMap.entries())
+    .map(([examCategory, count]) => ({ examCategory, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const selectedExam = filters.exam && filters.exam !== "ALL" ? filters.exam : "ALL";
+  const examScopedRows =
+    selectedExam === "ALL"
+      ? rawRows
+      : rawRows.filter((r) => r.examCategory === selectedExam);
+
+  const yearsSet = new Set<number>();
+  const tiersSet = new Set<string>();
+  for (const r of examScopedRows) {
+    if (r.yearPublished && r.yearPublished > 2000) {
+      yearsSet.add(r.yearPublished);
+    }
+    const ed = (r.edition || "").trim();
+    if (/tier[\s_-]*(1|i)\b/i.test(ed) || /tier[\s_-]*(1|i)\b/i.test(r.title)) {
+      tiersSet.add("Tier-I");
+    }
+    if (/tier[\s_-]*(2|ii)\b/i.test(ed) || /tier[\s_-]*(2|ii)\b/i.test(r.title)) {
+      tiersSet.add("Tier-II");
+    }
+  }
+  const availableYears = Array.from(yearsSet).sort((a, b) => b - a);
+  const availableTiers = Array.from(tiersSet).sort();
+
+  const qLower = filters.q?.trim().toLowerCase() || "";
+  const selectedTier = filters.tier && filters.tier !== "ALL" ? filters.tier : "ALL";
+  const selectedAccess = filters.access && filters.access !== "ALL" ? filters.access : "ALL";
+
+  const filtered = examScopedRows.filter((row) => {
+    if (filters.year && row.yearPublished !== filters.year) {
+      return false;
+    }
+    if (selectedTier !== "ALL") {
+      const ed = row.edition || "";
+      const haystack = `${ed} ${row.title}`;
+      if (selectedTier === "Tier-I" && !/tier[\s_-]*(1|i)\b/i.test(haystack)) {
+        return false;
+      }
+      if (selectedTier === "Tier-II" && !/tier[\s_-]*(2|ii)\b/i.test(haystack)) {
+        return false;
+      }
+    }
+    if (selectedAccess !== "ALL" && row.accessType !== selectedAccess) {
+      return false;
+    }
+    if (qLower) {
+      const text = `${row.title} ${row.subject} ${row.description} ${row.edition || ""} ${row.yearPublished || ""}`.toLowerCase();
+      if (!text.includes(qLower)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  if (filters.sort === "popular") {
+    filtered.sort(
+      (a, b) =>
+        b.downloadCount - a.downloadCount ||
+        (b.yearPublished ?? 0) - (a.yearPublished ?? 0)
+    );
+  } else if (filters.sort === "oldest") {
+    filtered.sort(
+      (a, b) =>
+        (a.yearPublished ?? 0) - (b.yearPublished ?? 0) ||
+        a.title.localeCompare(b.title)
+    );
+  } else {
+    filtered.sort(
+      (a, b) =>
+        (b.yearPublished ?? 0) - (a.yearPublished ?? 0) ||
+        b.createdAt.getTime() - a.createdAt.getTime()
+    );
+  }
+
+  const totalMatched = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalMatched / pageSize));
+  const page = Math.max(1, Math.min(totalPages, filters.page ?? 1));
+  const start = (page - 1) * pageSize;
+
+  const items = filtered.slice(start, start + pageSize).map((row) => {
+    const publicItem = toPublicResource(row);
+    const previewDesc =
+      publicItem.shortDescription ||
+      (publicItem.description.length > 220
+        ? `${publicItem.description.slice(0, 217)}...`
+        : publicItem.description);
+    return {
+      ...publicItem,
+      description: previewDesc,
+    };
+  });
+
+  return {
+    items,
+    totalMatched,
+    totalAllPyqs: rawRows.length,
+    page,
+    totalPages,
+    pageSize,
+    examCounts,
+    availableYears,
+    availableTiers,
+  };
+}
+
 export const getCachedActiveCategories = unstable_cache(
   async () =>
     prisma.category.findMany({

@@ -43,7 +43,11 @@ export function getAdProviderStatus(resourceAdShortlinkUrl?: string | null): AdP
     };
   }
 
-  if (hasResourceShortlink || rawMode === "shrinkme") {
+  if (
+    hasResourceShortlink ||
+    rawMode === "shrinkme" ||
+    (rawMode === "unconfigured" && hasShrinkMeToken)
+  ) {
     return {
       mode: "shrinkme",
       providerName: "ShrinkMe.io Ad-Supported Link",

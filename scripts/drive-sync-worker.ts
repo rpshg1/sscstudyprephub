@@ -3,6 +3,7 @@ import { prisma } from "../src/lib/prisma";
 import {
   getGoogleDriveConfigStatus,
   syncGoogleDriveFolder,
+  syncPyqsFromDrive,
 } from "../src/lib/google-drive";
 
 async function main() {
@@ -29,6 +30,24 @@ async function main() {
   console.log("Drive Sync Summary:", summary);
   if (summary.status === "FAILED") {
     process.exitCode = 1;
+  }
+
+  // Also auto-sync PYQS folder if shared/configured (fast metadata + MD5 dedupe)
+  try {
+    const pyqSummary = await syncPyqsFromDrive("github_actions_pyqs", {
+      autoPublish: true,
+    });
+    console.log("PYQ Sync Summary:", {
+      status: pyqSummary.status,
+      scanned: pyqSummary.filesScanned,
+      imported: pyqSummary.filesImported,
+      skipped: pyqSummary.filesSkipped,
+    });
+  } catch (pyqErr) {
+    console.log(
+      "PYQ sync skipped:",
+      pyqErr instanceof Error ? pyqErr.message : pyqErr
+    );
   }
 }
 

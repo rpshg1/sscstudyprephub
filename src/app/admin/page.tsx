@@ -104,9 +104,9 @@ export default async function AdminPage() {
           totalDownloads: downloadAgg._sum.downloadCount ?? 0,
           totalRevenueInr: Math.round((revenueAgg._sum.amountPaise ?? 0) / 100),
         }}
-        resources={resources.map((r) => ({
-          ...r,
-          ...extractPaymentFields(r.seoMetadataJson),
+        resources={resources.map(({ seoMetadataJson, ...rest }) => ({
+          ...rest,
+          ...extractPaymentFields(seoMetadataJson),
         }))}
         categories={categories}
         users={users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() }))}

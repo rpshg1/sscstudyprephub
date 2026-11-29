@@ -4,6 +4,7 @@ import {
   getDriveSyncJobStatus,
   getGoogleDriveConfigStatus,
   syncGoogleDriveFolder,
+  syncPyqsFromDrive,
 } from "@/lib/google-drive";
 import { jsonError, requireApiAdmin } from "@/lib/api-helpers";
 import { revalidateCatalogPaths } from "@/lib/revalidate";
@@ -43,15 +44,45 @@ export async function POST(req: Request) {
   }
 
   const body = (await req.json().catch(() => ({}))) as {
+    mode?: "books" | "pyqs";
     autoPublish?: boolean;
     maxImportCount?: number;
     clearExistingBooks?: boolean;
+    clearExistingPyqs?: boolean;
     waitForCompletion?: boolean;
   };
 
   const current = getDriveSyncJobStatus();
   if (current.running) {
     return NextResponse.json({ started: false, activeJob: current }, { status: 202 });
+  }
+
+  if (body?.mode === "pyqs") {
+    const summary = await syncPyqsFromDrive(
+      body?.clearExistingPyqs ? "admin_reset_pyqs" : "admin_manual_pyqs",
+      {
+        autoPublish: body?.autoPublish ?? true,
+        clearExistingPyqs: Boolean(body?.clearExistingPyqs),
+      }
+    );
+
+    revalidateCatalogPaths();
+
+    if (summary.status === "FAILED") {
+      return jsonError(
+        summary.errors[0] || "PYQ Drive sync failed.",
+        400,
+        { summary }
+      );
+    }
+
+    return NextResponse.json({
+      started: true,
+      completed: true,
+      mode: "pyqs",
+      deletedOldPyqs: summary.deletedOldPyqs ?? 0,
+      summary,
+    });
   }
 
   if (body?.clearExistingBooks) {

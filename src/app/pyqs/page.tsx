@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { ResourceCatalogSection } from "@/components/resource-catalog-section";
+import { PyqCatalog } from "@/components/pyq-catalog";
+import { listPyqCatalog } from "@/lib/resources";
 import {
   generateBreadcrumbSchema,
   generateFaqSchema,
@@ -75,6 +76,26 @@ export default async function PyqsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
+  const q = typeof sp.q === "string" ? sp.q : "";
+  const exam = typeof sp.exam === "string" ? sp.exam : "ALL";
+  const yearNum =
+    typeof sp.year === "string" && /^\d{4}$/.test(sp.year)
+      ? Number(sp.year)
+      : null;
+  const tier = typeof sp.tier === "string" ? sp.tier : "ALL";
+  const sort = typeof sp.sort === "string" ? sp.sort : "newest";
+  const pageNum =
+    typeof sp.page === "string" && Number(sp.page) > 0 ? Number(sp.page) : 1;
+
+  const catalog = await listPyqCatalog({
+    q,
+    exam,
+    year: yearNum,
+    tier,
+    sort,
+    page: pageNum,
+    pageSize: 24,
+  });
 
   const breadcrumbs = generateBreadcrumbSchema([
     { name: "Home", url: "/" },
@@ -104,17 +125,15 @@ export default async function PyqsPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(schemas) }}
       />
-      <ResourceCatalogSection
-        badge="Solved Shift & Chapter Papers"
-        badgeTone="blue"
-        title="Previous Year Question Papers (PYQs)"
-        subtitle="Practice authentic TCS-pattern SSC CGL, CHSL, MTS, CPO, and GD previous year solved paper sets."
-        basePath="/pyqs"
-        searchPlaceholder="Search PYQ papers by exam, year, or subject..."
-        lockedType="PYQ"
-        emptyTitle="No PYQ papers match these filters"
-        emptyDescription="Try resetting filters or browse SSC PYQ compendiums inside the Books section."
-        searchParams={sp}
+      <PyqCatalog
+        catalog={catalog}
+        filters={{
+          q,
+          exam,
+          year: yearNum,
+          tier,
+          sort,
+        }}
       />
     </>
   );

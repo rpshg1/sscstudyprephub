@@ -3,8 +3,10 @@ import { NextResponse } from "next/server";
 import {
   getGoogleDriveConfigStatus,
   syncGoogleDriveFolder,
+  syncPyqsFromDrive,
 } from "@/lib/google-drive";
 import { jsonError } from "@/lib/api-helpers";
+import { revalidateCatalogPaths } from "@/lib/revalidate";
 
 /**
  * Scheduled automatic Drive folder sync endpoint (for Vercel Cron or free cron services).
@@ -31,5 +33,9 @@ export async function GET(req: Request) {
   }
 
   const summary = await syncGoogleDriveFolder("cron_auto_sync");
-  return NextResponse.json(summary);
+  const pyqSummary = await syncPyqsFromDrive("cron_auto_pyqs", {
+    autoPublish: true,
+  }).catch(() => null);
+  revalidateCatalogPaths();
+  return NextResponse.json({ summary, pyqSummary });
 }

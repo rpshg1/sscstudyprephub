@@ -22,6 +22,7 @@ import {
   extractPaymentFields,
   mergePaymentIntoSeoMetadataJson,
 } from "../src/lib/resource-payment";
+import { classifyPyqPdf } from "../src/lib/pyq-classifier";
 
 const prisma = new PrismaClient();
 
@@ -399,4 +400,47 @@ test("Payment link metadata extracts and merges cleanly into seoMetadataJson", (
   });
   assert.deepEqual(extractPaymentFields(cleared), { paymentUrl: null, priceInr: null });
   assert.equal(JSON.parse(cleared!).title, "120 Rules");
+});
+
+test("PYQ Drive classifier categorizes exam, year, tier, shift, and subject accurately", () => {
+  const cglT1 = classifyPyqPdf({
+    fileName: "SSC_CGL_2024_Tier1_9th_Sept_2024_Shift_3.pdf",
+    folderPath: "PYQS / SSC_CGL_Previou_10_Years_Papers_Bundle / 2024 / Tier 1",
+  });
+  assert.equal(cglT1.examCategory, "SSC_CGL");
+  assert.equal(cglT1.year, 2024);
+  assert.equal(cglT1.tierRoman, "Tier-I");
+  assert.equal(cglT1.shift, "Shift 3");
+  assert.ok(cglT1.title.includes("SSC CGL 2024 Tier-I"));
+
+  const cglT2Override = classifyPyqPdf({
+    fileName: "SSC_CGL_2023_Tier1_7_March_2023_Paper1.pdf",
+    folderPath: "PYQS / SSC_CGL_Previou_10_Years_Papers_Bundle / 2023 / Tier 2",
+  });
+  assert.equal(cglT2Override.examCategory, "SSC_CGL");
+  assert.equal(cglT2Override.year, 2023);
+  assert.equal(cglT2Override.tierRoman, "Tier-II");
+
+  const chslStats = classifyPyqPdf({
+    fileName: "SSC_CHSL_2024_Tier1_11-July-2024_Shift---4.pdf",
+    folderPath: "PYQS / SSC_CHSL_Previous_10_Year_Papers_Bundle / 2024 / Tier 1",
+  });
+  assert.equal(chslStats.examCategory, "SSC_CHSL");
+  assert.equal(chslStats.year, 2024);
+  assert.equal(chslStats.tierRoman, "Tier-I");
+  assert.equal(chslStats.shift, "Shift 4");
+
+  const statsPaper = classifyPyqPdf({
+    fileName: "SSC_CGL_2024_Tier2_19-Jan-Paper-II-Statistics-EN.pdf",
+    folderPath: "PYQS / SSC_CGL_Previou_10_Years_Papers_Bundle / 2024 / Tier 2",
+  });
+  assert.equal(statsPaper.subject, "Statistics (Paper-II)");
+  assert.equal(statsPaper.tierRoman, "Tier-II");
+
+  const mtsPaper = classifyPyqPdf({
+    fileName: "SSC_MTS_2023_Shift2_14_Sept.pdf",
+    folderPath: "PYQS / SSC MTS / 2023",
+  });
+  assert.equal(mtsPaper.examCategory, "SSC_MTS");
+  assert.equal(mtsPaper.shift, "Shift 2");
 });
