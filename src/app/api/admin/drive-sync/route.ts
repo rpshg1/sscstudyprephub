@@ -6,6 +6,7 @@ import {
   syncGoogleDriveFolder,
 } from "@/lib/google-drive";
 import { jsonError, requireApiAdmin } from "@/lib/api-helpers";
+import { revalidateCatalogPaths } from "@/lib/revalidate";
 
 export const maxDuration = 60;
 
@@ -44,11 +45,59 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as {
     autoPublish?: boolean;
     maxImportCount?: number;
+    clearExistingBooks?: boolean;
+    waitForCompletion?: boolean;
   };
 
   const current = getDriveSyncJobStatus();
   if (current.running) {
     return NextResponse.json({ started: false, activeJob: current }, { status: 202 });
+  }
+
+  if (body?.clearExistingBooks) {
+    const oldBooks = await prisma.resource.findMany({
+      where: { resourceType: "BOOK" },
+      select: { slug: true },
+    });
+    const deleted = await prisma.resource.deleteMany({
+      where: { resourceType: "BOOK" },
+    });
+
+    const summary = await syncGoogleDriveFolder("admin_reset_books", {
+      autoPublish: body?.autoPublish ?? true,
+      maxImportCount: Number(body?.maxImportCount) || 10,
+    });
+
+    revalidateCatalogPaths();
+    for (const b of oldBooks) {
+      revalidateCatalogPaths(b.slug);
+    }
+    for (const slug of summary.importedSlugs) {
+      revalidateCatalogPaths(slug);
+    }
+
+    return NextResponse.json({
+      started: true,
+      completed: true,
+      deletedOldBooks: deleted.count,
+      summary,
+    });
+  }
+
+  if (body?.waitForCompletion) {
+    const summary = await syncGoogleDriveFolder("admin_manual", {
+      autoPublish: Boolean(body?.autoPublish),
+      maxImportCount: Number(body?.maxImportCount) || 5,
+    });
+    revalidateCatalogPaths();
+    for (const slug of summary.importedSlugs) {
+      revalidateCatalogPaths(slug);
+    }
+    return NextResponse.json({
+      started: true,
+      completed: true,
+      summary,
+    });
   }
 
   after(async () => {

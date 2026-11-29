@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { adminResourceSchema } from "@/lib/validation";
 import { handleZodError, jsonError, requireApiAdmin } from "@/lib/api-helpers";
+import {
+  extractPaymentFields,
+  mergePaymentIntoSeoMetadataJson,
+} from "@/lib/resource-payment";
+import { revalidateCatalogPaths } from "@/lib/revalidate";
 
 const partialResourceSchema = adminResourceSchema.partial();
 
@@ -26,6 +31,19 @@ export async function PATCH(
 
     const nextResourceType = parsed.resourceType ?? existing.resourceType;
     const isRoadmap = nextResourceType === "ROADMAP";
+
+    const hasPaymentUpdate =
+      parsed.paymentUrl !== undefined || parsed.priceInr !== undefined;
+    const baseSeoJson =
+      parsed.seoMetadataJson !== undefined
+        ? parsed.seoMetadataJson || null
+        : existing.seoMetadataJson;
+    const nextSeoMetadataJson = hasPaymentUpdate
+      ? mergePaymentIntoSeoMetadataJson(baseSeoJson, {
+          paymentUrl: parsed.paymentUrl,
+          priceInr: parsed.priceInr,
+        })
+      : baseSeoJson;
 
     const updated = await prisma.resource.update({
       where: { id },
@@ -64,12 +82,6 @@ export async function PATCH(
           : parsed.adShortlinkUrl !== undefined
             ? { adShortlinkUrl: parsed.adShortlinkUrl || null }
             : {}),
-        ...(parsed.paymentUrl !== undefined
-          ? { paymentUrl: parsed.paymentUrl || null }
-          : {}),
-        ...(parsed.priceInr !== undefined
-          ? { priceInr: parsed.priceInr ?? null }
-          : {}),
         ...(parsed.fileFormat !== undefined ? { fileFormat: parsed.fileFormat } : {}),
         ...(parsed.fileSizeLabel !== undefined ? { fileSizeLabel: parsed.fileSizeLabel } : {}),
         ...(parsed.pageCount !== undefined ? { pageCount: parsed.pageCount ?? null } : {}),
@@ -91,8 +103,8 @@ export async function PATCH(
           ? { examRelevanceJson: parsed.examRelevanceJson || null }
           : {}),
         ...(parsed.tagsJson !== undefined ? { tagsJson: parsed.tagsJson || null } : {}),
-        ...(parsed.seoMetadataJson !== undefined
-          ? { seoMetadataJson: parsed.seoMetadataJson || null }
+        ...(hasPaymentUpdate || parsed.seoMetadataJson !== undefined
+          ? { seoMetadataJson: nextSeoMetadataJson }
           : {}),
         ...(isRoadmap
           ? { accessType: "FREE" }
@@ -108,7 +120,14 @@ export async function PATCH(
       },
     });
 
-    return NextResponse.json({ resource: updated });
+    revalidateCatalogPaths(updated.slug);
+
+    return NextResponse.json({
+      resource: {
+        ...updated,
+        ...extractPaymentFields(updated.seoMetadataJson),
+      },
+    });
   } catch (err) {
     const zodResp = handleZodError(err);
     if (zodResp) return zodResp;
@@ -131,5 +150,6 @@ export async function DELETE(
   }
 
   await prisma.resource.delete({ where: { id } });
+  revalidateCatalogPaths(existing.slug);
   return NextResponse.json({ deleted: true });
 }

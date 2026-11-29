@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { PUBLIC_RESOURCE_SELECT } from "@/lib/resources";
+import { PUBLIC_RESOURCE_SELECT, toPublicResource } from "@/lib/resources";
 import { handleZodError, jsonError, requireApiUser } from "@/lib/api-helpers";
 
 const toggleSchema = z.object({
@@ -21,7 +21,7 @@ export async function GET() {
   });
 
   return NextResponse.json({
-    items: saved.map((s) => s.resource),
+    items: saved.map((s) => toPublicResource(s.resource)),
   });
 }
 

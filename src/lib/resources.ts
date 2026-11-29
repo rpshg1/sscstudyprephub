@@ -2,6 +2,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getAdProviderStatus } from "@/lib/ads/adapter";
+import { extractPaymentFields } from "@/lib/resource-payment";
 import type { AccessType, ExamCategory, Prisma, ResourceType } from "@prisma/client";
 
 /**
@@ -31,8 +32,6 @@ export const PUBLIC_RESOURCE_SELECT = {
   fileSizeLabel: true,
   pageCount: true,
   samplePageCount: true,
-  paymentUrl: true,
-  priceInr: true,
   authorSource: true,
   author: true,
   publisher: true,
@@ -45,6 +44,7 @@ export const PUBLIC_RESOURCE_SELECT = {
   subjectsJson: true,
   examRelevanceJson: true,
   tagsJson: true,
+  seoMetadataJson: true,
   accessType: true,
   isPublished: true,
   isFeatured: true,
@@ -55,9 +55,24 @@ export const PUBLIC_RESOURCE_SELECT = {
   updatedAt: true,
 } satisfies Prisma.ResourceSelect;
 
-export type PublicResource = Prisma.ResourceGetPayload<{
+type PublicResourceRow = Prisma.ResourceGetPayload<{
   select: typeof PUBLIC_RESOURCE_SELECT;
 }>;
+
+export type PublicResource = Omit<PublicResourceRow, "seoMetadataJson"> & {
+  paymentUrl: string | null;
+  priceInr: number | null;
+};
+
+export function toPublicResource(row: PublicResourceRow): PublicResource {
+  const { seoMetadataJson, ...rest } = row;
+  const { paymentUrl, priceInr } = extractPaymentFields(seoMetadataJson);
+  return {
+    ...rest,
+    paymentUrl,
+    priceInr,
+  };
+}
 
 export interface ResourceFilterInput {
   q?: string;
@@ -121,13 +136,14 @@ export async function listPublicResources(filters: ResourceFilterInput = {}) {
   });
 
   return items.map((item) => {
+    const publicItem = toPublicResource(item);
     const previewDesc =
-      item.shortDescription ||
-      (item.description.length > 220
-        ? `${item.description.slice(0, 217)}...`
-        : item.description);
+      publicItem.shortDescription ||
+      (publicItem.description.length > 220
+        ? `${publicItem.description.slice(0, 217)}...`
+        : publicItem.description);
     return {
-      ...item,
+      ...publicItem,
       description: previewDesc,
     };
   });
@@ -176,9 +192,12 @@ export const getPublicResourceDetailBySlug = cache(async (slug: string) => {
   }
 
   // Return boolean flags & sanitized ad status without leaking storage origins or Drive IDs
-  const { adShortlinkUrl, sampleStoragePath, ...publicFields } = resource;
+  const { adShortlinkUrl, sampleStoragePath, seoMetadataJson, ...rest } = resource;
+  const { paymentUrl, priceInr } = extractPaymentFields(seoMetadataJson);
   return {
-    ...publicFields,
+    ...rest,
+    paymentUrl,
+    priceInr,
     hasAdShortlink: Boolean(adShortlinkUrl),
     hasSamplePreview: Boolean(sampleStoragePath),
     adProvider: getAdProviderStatus(adShortlinkUrl),

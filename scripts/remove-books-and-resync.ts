@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { prisma } from "../src/lib/prisma";
 import { syncGoogleDriveFolder } from "../src/lib/google-drive";
+import { extractPaymentFields } from "../src/lib/resource-payment";
 
 async function main() {
   console.log("[SSPH] Starting book cleanup and Drive resync...");
@@ -32,14 +33,17 @@ async function main() {
       resourceType: true,
       fileSizeLabel: true,
       adShortlinkUrl: true,
-      paymentUrl: true,
+      seoMetadataJson: true,
       isPublished: true,
     },
   });
 
   console.log(`[SSPH] Total resources in database now: ${remaining.length}`);
   for (const r of remaining) {
-    console.log(`- [${r.resourceType}] "${r.title}" (slug: ${r.slug}, size: ${r.fileSizeLabel}, published: ${r.isPublished}, shrinkme: ${r.adShortlinkUrl || "none"})`);
+    const payment = extractPaymentFields(r.seoMetadataJson);
+    console.log(
+      `- [${r.resourceType}] "${r.title}" (slug: ${r.slug}, size: ${r.fileSizeLabel}, published: ${r.isPublished}, shrinkme: ${r.adShortlinkUrl || "none"}, paymentUrl: ${payment.paymentUrl || "none"})`
+    );
   }
 }
 

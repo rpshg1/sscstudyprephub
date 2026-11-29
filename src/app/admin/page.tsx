@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
 import { ensureSyllabusCategory } from "@/lib/resources";
+import { extractPaymentFields } from "@/lib/resource-payment";
 import {
   getDriveSyncJobStatus,
   getGoogleDriveConfigStatus,
@@ -103,7 +104,10 @@ export default async function AdminPage() {
           totalDownloads: downloadAgg._sum.downloadCount ?? 0,
           totalRevenueInr: Math.round((revenueAgg._sum.amountPaise ?? 0) / 100),
         }}
-        resources={resources}
+        resources={resources.map((r) => ({
+          ...r,
+          ...extractPaymentFields(r.seoMetadataJson),
+        }))}
         categories={categories}
         users={users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() }))}
         purchases={purchases.map((p) => ({

@@ -189,8 +189,6 @@ model Resource {
   sampleStoragePath String?
   samplePageCount  Int?
   adShortlinkUrl   String?
-  paymentUrl       String?
-  priceInr         Int?
   fileFormat       String          @default("PDF")
   fileSizeLabel    String          @default("1.2 MB")
   pageCount        Int?

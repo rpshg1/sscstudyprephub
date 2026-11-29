@@ -5,6 +5,10 @@ import { inspectAndCreateSamplePdf } from "@/lib/pdf-sample";
 import { enrichBookMetadata } from "@/lib/metadata-enricher";
 import { validatePdfBuffer } from "@/lib/storage";
 import { ensureSyllabusCategory } from "@/lib/resources";
+import {
+  extractPaymentFields,
+  mergePaymentIntoSeoMetadataJson,
+} from "@/lib/resource-payment";
 
 interface DriveFileItem {
   id: string;
@@ -553,7 +557,13 @@ export async function syncGoogleDriveFolder(
       try {
         const existing = await prisma.resource.findUnique({
           where: { driveFileId: file.id },
-          select: { id: true, slug: true, driveModifiedTime: true, adShortlinkUrl: true },
+          select: {
+            id: true,
+            slug: true,
+            driveModifiedTime: true,
+            adShortlinkUrl: true,
+            seoMetadataJson: true,
+          },
         });
 
         const driveModTime = file.modifiedTime ? new Date(file.modifiedTime) : null;
@@ -733,7 +743,10 @@ export async function syncGoogleDriveFolder(
           subjectsJson: JSON.stringify(enriched.metadata.subject),
           examRelevanceJson: JSON.stringify(enriched.metadata.examRelevance),
           tagsJson: JSON.stringify(enriched.metadata.tags),
-          seoMetadataJson: JSON.stringify(enriched.metadata),
+          seoMetadataJson: mergePaymentIntoSeoMetadataJson(
+            JSON.stringify(enriched.metadata),
+            extractPaymentFields(existing?.seoMetadataJson)
+          ),
           accessType: isAlwaysFree ? ("FREE" as const) : ("AD_SUPPORTED" as const),
           isPublished: autoPublish,
           isDemo: false,

@@ -247,6 +247,7 @@ export function AdminDashboardClient({
   const [syncingDrive, setSyncingDrive] = useState(
     Boolean(driveSync.activeJob?.running)
   );
+  const [resettingBooks, setResettingBooks] = useState(false);
   const [submittingIndexNow, setSubmittingIndexNow] = useState(false);
   const [activeJob, setActiveJob] = useState(driveSync.activeJob ?? null);
   const [autoPublishDrive, setAutoPublishDrive] = useState(false);
@@ -607,6 +608,62 @@ export function AdminDashboardClient({
     } catch {
       setSyncingDrive(false);
       setFeedback({ type: "err", msg: "Could not start Drive sync." });
+    }
+  }
+
+  async function handleResetBooksAndResyncDrive() {
+    if (
+      !confirm(
+        "Remove all existing Books from the live library and resync Google Drive to fetch & publish your new books? (Notes, PYQs, Roadmaps, and Syllabus stay untouched.)"
+      )
+    ) {
+      return;
+    }
+    setResettingBooks(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/admin/drive-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clearExistingBooks: true,
+          autoPublish: true,
+          maxImportCount: 10,
+        }),
+      });
+      const data = (await res.json()) as {
+        deletedOldBooks?: number;
+        summary?: {
+          filesScanned: number;
+          filesImported: number;
+          errors: string[];
+        };
+        error?: string;
+      };
+      if (!res.ok) {
+        setFeedback({
+          type: "err",
+          msg: data.error || "Could not remove old books & resync Drive.",
+        });
+        return;
+      }
+      const deletedCount = data.deletedOldBooks ?? 0;
+      const importedCount = data.summary?.filesImported ?? 0;
+      const errList = data.summary?.errors ?? [];
+      setFeedback({
+        type: errList.length > 0 && importedCount === 0 ? "err" : "ok",
+        msg: `Removed ${deletedCount} old books and imported ${importedCount} book(s) from Google Drive.${
+          errList.length > 0 ? ` Errors: ${errList.join("; ")}` : ""
+        }`,
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        type: "err",
+        msg: "Request failed while removing old books & resyncing Drive.",
+      });
+    } finally {
+      setResettingBooks(false);
     }
   }
 
@@ -1433,7 +1490,7 @@ export function AdminDashboardClient({
                 <Button
                   type="button"
                   onClick={handleDriveSyncNow}
-                  disabled={syncingDrive}
+                  disabled={syncingDrive || resettingBooks}
                 >
                   {syncingDrive ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1441,6 +1498,21 @@ export function AdminDashboardClient({
                     <RefreshCw className="h-4 w-4" />
                   )}
                   {syncingDrive ? "Syncing Drive..." : "Sync Google Drive Now"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  onClick={handleResetBooksAndResyncDrive}
+                  disabled={resettingBooks || syncingDrive}
+                >
+                  {resettingBooks ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-4 w-4" />
+                  )}
+                  {resettingBooks
+                    ? "Removing Old Books & Syncing..."
+                    : "Remove All Old Books & Resync Drive"}
                 </Button>
                 <Button
                   type="button"
@@ -1579,7 +1651,34 @@ export function AdminDashboardClient({
 
       {/* RESOURCES TAB */}
       {tab === "resources" && (
-        <Card className="p-5 overflow-x-auto">
+        <Card className="p-5 overflow-x-auto space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3">
+            <div>
+              <h2 className="text-sm font-bold text-[#101B33]">
+                Manage Study Resources ({resources.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Set a Direct Buy payment link on any book while keeping ShrinkMe free downloads active.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleResetBooksAndResyncDrive}
+              disabled={resettingBooks || syncingDrive}
+              className="border-red-200 text-red-700 hover:bg-red-50"
+            >
+              {resettingBooks ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              {resettingBooks
+                ? "Resetting & Syncing Drive..."
+                : "Remove Old Books & Resync Drive"}
+            </Button>
+          </div>
           <table className="w-full text-left text-sm">
             <thead className="border-b border-[#E2E8F0] text-xs uppercase text-slate-500">
               <tr>

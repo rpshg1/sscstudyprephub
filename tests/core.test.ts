@@ -18,6 +18,10 @@ import { computeSamplePageLimit, inspectAndCreateSamplePdf, readThumbnailPayload
 import { buildSamplePdfBuffer } from "../src/lib/pdf-generator";
 import { parseHintsFromFilename, SeoBookMetadataSchema } from "../src/lib/metadata-enricher";
 import { extractDriveFolderId, isRoadmapCandidate, isSyllabusCandidate } from "../src/lib/google-drive";
+import {
+  extractPaymentFields,
+  mergePaymentIntoSeoMetadataJson,
+} from "../src/lib/resource-payment";
 
 const prisma = new PrismaClient();
 
@@ -370,4 +374,29 @@ test("Transactional 10-Books Pass credit deduction, re-download, concurrency & i
     await prisma.resource.delete({ where: { id: premiumResource.id } }).catch(() => {});
     await prisma.$disconnect();
   }
+});
+
+test("Payment link metadata extracts and merges cleanly into seoMetadataJson", () => {
+  assert.deepEqual(extractPaymentFields(null), { paymentUrl: null, priceInr: null });
+
+  const initialSeo = JSON.stringify({ title: "120 Rules", tags: ["grammar"] });
+  const merged = mergePaymentIntoSeoMetadataJson(initialSeo, {
+    paymentUrl: " https://rzp.io/l/120rules ",
+    priceInr: 49,
+  });
+  assert.ok(merged);
+  assert.deepEqual(extractPaymentFields(merged), {
+    paymentUrl: "https://rzp.io/l/120rules",
+    priceInr: 49,
+  });
+  const parsed = JSON.parse(merged);
+  assert.equal(parsed.title, "120 Rules");
+  assert.deepEqual(parsed.tags, ["grammar"]);
+
+  const cleared = mergePaymentIntoSeoMetadataJson(merged, {
+    paymentUrl: null,
+    priceInr: null,
+  });
+  assert.deepEqual(extractPaymentFields(cleared), { paymentUrl: null, priceInr: null });
+  assert.equal(JSON.parse(cleared!).title, "120 Rules");
 });

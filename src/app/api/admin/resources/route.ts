@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { adminResourceSchema } from "@/lib/validation";
 import { handleZodError, jsonError, requireApiAdmin } from "@/lib/api-helpers";
+import {
+  extractPaymentFields,
+  mergePaymentIntoSeoMetadataJson,
+} from "@/lib/resource-payment";
+import { revalidateCatalogPaths } from "@/lib/revalidate";
 
 function toSlug(title: string): string {
   return (
@@ -24,7 +29,12 @@ export async function GET() {
     orderBy: [{ createdAt: "desc" }],
   });
 
-  return NextResponse.json({ resources });
+  return NextResponse.json({
+    resources: resources.map((r) => ({
+      ...r,
+      ...extractPaymentFields(r.seoMetadataJson),
+    })),
+  });
 }
 
 export async function POST(req: Request) {
@@ -60,6 +70,13 @@ export async function POST(req: Request) {
     const isRoadmap = parsed.resourceType === "ROADMAP";
     const resolvedAccessType = isRoadmap ? "FREE" : parsed.accessType;
     const resolvedAdShortlink = isRoadmap ? null : parsed.adShortlinkUrl || null;
+    const mergedSeoMetadataJson = mergePaymentIntoSeoMetadataJson(
+      parsed.seoMetadataJson || null,
+      {
+        paymentUrl: parsed.paymentUrl,
+        priceInr: parsed.priceInr,
+      }
+    );
 
     const created = await prisma.resource.create({
       data: {
@@ -80,8 +97,6 @@ export async function POST(req: Request) {
         sampleStoragePath: parsed.sampleStoragePath || null,
         samplePageCount: parsed.samplePageCount ?? null,
         adShortlinkUrl: resolvedAdShortlink,
-        paymentUrl: parsed.paymentUrl || null,
-        priceInr: parsed.priceInr ?? null,
         fileFormat: parsed.fileFormat,
         fileSizeLabel: parsed.fileSizeLabel,
         pageCount: parsed.pageCount ?? null,
@@ -97,7 +112,7 @@ export async function POST(req: Request) {
         subjectsJson: parsed.subjectsJson || null,
         examRelevanceJson: parsed.examRelevanceJson || null,
         tagsJson: parsed.tagsJson || null,
-        seoMetadataJson: parsed.seoMetadataJson || null,
+        seoMetadataJson: mergedSeoMetadataJson,
         accessType: resolvedAccessType,
         isPublished: parsed.isPublished,
         isFeatured: parsed.isFeatured,
@@ -108,7 +123,17 @@ export async function POST(req: Request) {
       },
     });
 
-    return NextResponse.json({ resource: created }, { status: 201 });
+    revalidateCatalogPaths(created.slug);
+
+    return NextResponse.json(
+      {
+        resource: {
+          ...created,
+          ...extractPaymentFields(created.seoMetadataJson),
+        },
+      },
+      { status: 201 }
+    );
   } catch (err) {
     const zodResp = handleZodError(err);
     if (zodResp) return zodResp;
