@@ -56,11 +56,11 @@ export function Navbar({ user: initialUser = null }: { user?: SafeUser | null })
 
   const navItems = [
     { href: "/", label: "Home" },
+    { href: "/typing", label: "Typing" },
     { href: "/books", label: "Books" },
     { href: "/roadmaps", label: "Roadmaps" },
     { href: "/pyqs", label: "PYQs" },
     { href: "/syllabus", label: "Syllabus" },
-    { href: "/typing", label: "Typing" },
     { href: "/about", label: "About" },
     { href: "/contact", label: "Contact" },
   ];
