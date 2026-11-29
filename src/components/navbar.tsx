@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 
 export function Navbar({ user: initialUser = null }: { user?: SafeUser | null }) {
   const [user, setUser] = useState<SafeUser | null>(initialUser);
+  const userRef = useRef<SafeUser | null>(initialUser);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const pathname = usePathname();
@@ -33,7 +34,14 @@ export function Navbar({ user: initialUser = null }: { user?: SafeUser | null })
       const hasHint = document.cookie.includes("ssph_logged_in=1");
       if (!hasHint) {
         await Promise.resolve();
-        if (!cancelled) setUser(null);
+        if (!cancelled && userRef.current !== null) {
+          userRef.current = null;
+          setUser(null);
+        }
+        return;
+      }
+
+      if (userRef.current !== null) {
         return;
       }
 
@@ -42,7 +50,11 @@ export function Navbar({ user: initialUser = null }: { user?: SafeUser | null })
         const data = (res.ok ? await res.json() : { user: null }) as {
           user?: SafeUser | null;
         };
-        if (!cancelled) setUser(data.user ?? null);
+        if (!cancelled) {
+          const nextUser = data.user ?? null;
+          userRef.current = nextUser;
+          setUser(nextUser);
+        }
       } catch {
         // Keep current session UI if network lookup fails transiently
       }
@@ -69,6 +81,7 @@ export function Navbar({ user: initialUser = null }: { user?: SafeUser | null })
     setLoggingOut(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
+      userRef.current = null;
       setUser(null);
       setMobileOpen(false);
       router.push("/");

@@ -1,41 +1,11 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { getCachedPublishedCatalog, type CachedCatalogEntry } from "@/lib/resources";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   scoreResourceMatch,
   searchSiteQuickMatches,
   type QuickSearchMatch,
 } from "@/lib/site-search";
-import type { Prisma } from "@prisma/client";
-
-const SUGGESTION_RESOURCE_SELECT = {
-  slug: true,
-  title: true,
-  shortDescription: true,
-  description: true,
-  subject: true,
-  examCategory: true,
-  resourceType: true,
-  accessType: true,
-  author: true,
-  authorSource: true,
-  publisher: true,
-  edition: true,
-  yearPublished: true,
-  tagsJson: true,
-  subjectsJson: true,
-  examRelevanceJson: true,
-  genreJson: true,
-  seoMetadataJson: true,
-  downloadCount: true,
-  createdAt: true,
-  category: {
-    select: {
-      name: true,
-      slug: true,
-    },
-  },
-} satisfies Prisma.ResourceSelect;
 
 export interface ResourceSuggestionPayload {
   slug: string;
@@ -49,9 +19,7 @@ export interface ResourceSuggestionPayload {
   categoryName: string | null;
 }
 
-function toSuggestionPayload(
-  row: Prisma.ResourceGetPayload<{ select: typeof SUGGESTION_RESOURCE_SELECT }>
-): ResourceSuggestionPayload {
+function toSuggestionPayload(row: CachedCatalogEntry): ResourceSuggestionPayload {
   return {
     slug: row.slug,
     title: row.title,
@@ -95,21 +63,23 @@ export async function GET(req: Request) {
     });
   }
 
-  const where: Prisma.ResourceWhereInput = { isPublished: true };
-  if (scope === "PYQ") where.resourceType = "PYQ";
-  else if (scope === "BOOK") where.resourceType = "BOOK";
-  else if (scope === "ROADMAP") where.resourceType = "ROADMAP";
+  const catalog = await getCachedPublishedCatalog();
+  const scopedRows =
+    scope === "PYQ"
+      ? catalog.filter((r) => r.resourceType === "PYQ")
+      : scope === "BOOK"
+        ? catalog.filter((r) => r.resourceType === "BOOK")
+        : scope === "ROADMAP"
+          ? catalog.filter((r) => r.resourceType === "ROADMAP")
+          : catalog;
 
-  const rows = await prisma.resource.findMany({
-    where,
-    select: SUGGESTION_RESOURCE_SELECT,
-    orderBy: [{ downloadCount: "desc" }, { yearPublished: "desc" }, { createdAt: "desc" }],
-  });
-
-  const scored = rows
+  const scored = scopedRows
     .map((row) => ({
       row,
-      score: scoreResourceMatch(row, q),
+      score: scoreResourceMatch(
+        { ...row, seoMetadataJson: row.seoSearchText },
+        q
+      ),
     }))
     .filter((entry) => entry.score > 0);
 
@@ -118,7 +88,7 @@ export async function GET(req: Request) {
     return (
       b.row.downloadCount - a.row.downloadCount ||
       (b.row.yearPublished ?? 0) - (a.row.yearPublished ?? 0) ||
-      b.row.createdAt.getTime() - a.row.createdAt.getTime()
+      new Date(b.row.createdAt).getTime() - new Date(a.row.createdAt).getTime()
     );
   });
 
@@ -153,16 +123,23 @@ export async function GET(req: Request) {
 
   const suggestions = [...booksAndNotes, ...roadmapsAndSyllabus, ...pyqs].slice(0, 12);
 
-  return NextResponse.json({
-    query: q,
-    totalMatchedResources: scored.length,
-    totalMatchedPyqs,
-    quickMatches,
-    resourceGroups: {
-      booksAndNotes,
-      roadmapsAndSyllabus,
-      pyqs,
+  return NextResponse.json(
+    {
+      query: q,
+      totalMatchedResources: scored.length,
+      totalMatchedPyqs,
+      quickMatches,
+      resourceGroups: {
+        booksAndNotes,
+        roadmapsAndSyllabus,
+        pyqs,
+      },
+      suggestions,
     },
-    suggestions,
-  });
+    {
+      headers: {
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+      },
+    }
+  );
 }

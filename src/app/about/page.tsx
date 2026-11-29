@@ -6,9 +6,9 @@ import { Badge, Card } from "@/components/ui/primitives";
 import { SocialBadges } from "@/components/social-icons";
 
 export const metadata: Metadata = {
-  title: "About SSPH",
+  title: "About SSCSTUDYPREPHUB (SSPH) — Free SSC Library & Typing Hub",
   description:
-    "Learn about SSCSTUDYPREPHUB (SSPH), an independent digital study library for SSC CGL, CHSL, MTS, CPO, and GD aspirants.",
+    "Learn about SSCSTUDYPREPHUB (SSPH), an independent digital library offering free SSC CGL, CHSL, MTS, CPO & GD books, solved PYQs & DEST typing.",
   alternates: { canonical: "/about" },
 };
 

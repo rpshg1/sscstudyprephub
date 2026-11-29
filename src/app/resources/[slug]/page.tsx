@@ -18,18 +18,30 @@ import {
   formatExamLabel,
   formatResourceTypeLabel,
 } from "@/lib/constants";
-import { getPublicResourceDetailBySlug, listPublicResources } from "@/lib/resources";
+import { getPublicResourceDetailBySlug, getCachedPublishedCatalog, listPublicResources } from "@/lib/resources";
+import { generateSpeakableSchema, getSiteBaseUrl } from "@/lib/seo-schemas";
 import { Badge, Card } from "@/components/ui/primitives";
 import { ResourceCover } from "@/components/resource-cover";
 import { DownloadFlow } from "@/components/download-flow";
 import { ResourceCard } from "@/components/resource-card";
 import { SamplePreviewViewer } from "@/components/sample-preview-viewer";
 
-export const revalidate = 120;
+export const revalidate = 300;
 export const dynamicParams = true;
 
-export function generateStaticParams() {
-  return [];
+export async function generateStaticParams() {
+  try {
+    const catalog = await getCachedPublishedCatalog();
+    const coreResources = catalog.filter((item) => item.resourceType !== "PYQ");
+    const topPyqs = catalog
+      .filter((item) => item.resourceType === "PYQ")
+      .slice(0, 60);
+    return [...coreResources, ...topPyqs].slice(0, 90).map((item) => ({
+      slug: item.slug,
+    }));
+  } catch {
+    return [];
+  }
 }
 
 function parseJsonStringArray(raw: string | null | undefined): string[] {
@@ -40,13 +52,6 @@ function parseJsonStringArray(raw: string | null | undefined): string[] {
   } catch {
     return [];
   }
-}
-
-function getSiteBaseUrl(): string {
-  return (
-    process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") ||
-    "https://sscstudyprephub-rpqv.vercel.app"
-  );
 }
 
 export async function generateMetadata({
@@ -60,7 +65,11 @@ export async function generateMetadata({
     return { title: "Resource Not Found" };
   }
   const baseUrl = getSiteBaseUrl();
-  const metaDesc = (resource.shortDescription || resource.description).slice(0, 155);
+  const rawDesc = (resource.shortDescription || resource.description).replace(/\s+/g, " ").trim();
+  const metaDesc =
+    rawDesc.length >= 110
+      ? rawDesc.slice(0, 155)
+      : `${rawDesc} Free ${formatExamLabel(resource.examCategory)} ${formatResourceTypeLabel(resource.resourceType)} PDF on SSPH.`.slice(0, 156);
   const tags = parseJsonStringArray(resource.tagsJson);
   const coverUrl = resource.coverImageUrl
     ? resource.coverImageUrl.startsWith("http")
@@ -69,7 +78,7 @@ export async function generateMetadata({
     : `${baseUrl}/og-image.png`;
 
   return {
-    title: `${resource.title} — ${formatExamLabel(resource.examCategory)} PDF`,
+    title: `${resource.title} (${formatExamLabel(resource.examCategory)} PDF)`,
     description: metaDesc,
     keywords: tags.length > 0 ? tags : [resource.subject, formatExamLabel(resource.examCategory), "SSC PDF"],
     alternates: { canonical: `/resources/${resource.slug}` },
@@ -138,17 +147,19 @@ export default async function ResourceDetailPage({
     "@context": "https://schema.org",
     "@type":
       resource.resourceType === "BOOK"
-        ? ["Book", "LearningResource"]
-        : "LearningResource",
+        ? ["Book", "LearningResource", "DigitalDocument"]
+        : ["LearningResource", "DigitalDocument"],
     name: resource.title,
     description: resource.shortDescription || resource.description,
     url: `${baseUrl}/resources/${resource.slug}`,
     image: coverAbsoluteUrl,
-    inLanguage: resource.language || "English",
+    encodingFormat: "application/pdf",
+    inLanguage: resource.language || "en-IN",
     bookEdition: resource.edition || undefined,
     isbn: resource.isbn || undefined,
     numberOfPages: resource.pageCount || undefined,
     datePublished: resource.yearPublished ? String(resource.yearPublished) : undefined,
+    dateModified: new Date(resource.updatedAt).toISOString(),
     keywords: tags.length > 0 ? tags.join(", ") : undefined,
     educationalLevel: formatExamLabel(resource.examCategory),
     learningResourceType: formatResourceTypeLabel(resource.resourceType),
@@ -223,12 +234,19 @@ export default async function ResourceDetailPage({
     ],
   };
 
+  const speakableJsonLd = generateSpeakableSchema(
+    `/resources/${resource.slug}`,
+    resource.title,
+    resource.shortDescription || resource.description,
+    ["h1", "p"]
+  );
+
   return (
     <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify([resourceJsonLd, breadcrumbJsonLd]),
+          __html: JSON.stringify([resourceJsonLd, breadcrumbJsonLd, speakableJsonLd]),
         }}
       />
 

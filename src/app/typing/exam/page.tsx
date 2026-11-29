@@ -11,9 +11,9 @@ import {
 const baseUrl = getSiteBaseUrl();
 
 export const metadata: Metadata = {
-  title: "Official SSC CGL & CHSL DEST Exam Simulator (2000 Keystrokes) | SSPH",
+  title: "SSC CGL & CHSL DEST Typing Simulator (2,000 Keystrokes Free)",
   description:
-    "Practice official 15-min SSC CGL (2000 keys) & CHSL (1750 keys) DEST typing simulator with commission error formula, backspace control & pass/fail cutoff.",
+    "Practice official 15-min SSC CGL (2,000 keys) & CHSL (1,750 keys) DEST typing simulator with commission error formula, backspace & pass/fail cutoff.",
   keywords: [
     "SSC CGL DEST typing test online free",
     "SSC CHSL typing test simulator 35 WPM",

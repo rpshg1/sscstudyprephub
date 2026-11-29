@@ -24,6 +24,13 @@ import {
 } from "../src/lib/resource-payment";
 import { classifyPyqPdf } from "../src/lib/pyq-classifier";
 import { scoreResourceMatch, searchSiteQuickMatches } from "../src/lib/site-search";
+import {
+  generateItemListSchema,
+  generateOrganizationSchema,
+  generateSpeakableSchema,
+  generateWebSiteSchema,
+  getSiteBaseUrl,
+} from "../src/lib/seo-schemas";
 
 const prisma = new PrismaClient();
 
@@ -504,4 +511,40 @@ test("Unified site-wide search matches case-insensitively across resources, mult
 
   const cglQuick = searchSiteQuickMatches("cgl");
   assert.ok(cglQuick.some((m) => m.href === "/pyqs?exam=SSC_CGL"));
+});
+
+test("SEO & AI Search schemas generate canonical production URLs and valid JSON-LD", () => {
+  const prevSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const prevVercelUrl = process.env.VERCEL_URL;
+  const prevProdUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  try {
+    process.env.NEXT_PUBLIC_SITE_URL = "";
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = "";
+    process.env.VERCEL_URL = "ephemeral-preview-abc.vercel.app";
+
+    const baseUrl = getSiteBaseUrl();
+    assert.equal(baseUrl, "https://sscstudyprephub-rpqv.vercel.app");
+
+    const org = generateOrganizationSchema();
+    assert.equal(org["@type"], "EducationalOrganization");
+    assert.ok(org.knowsAbout.length >= 5);
+
+    const webSite = generateWebSiteSchema();
+    assert.equal(webSite["@type"], "WebSite");
+    assert.ok(webSite.potentialAction.target.urlTemplate.includes("/library?q="));
+
+    const speakable = generateSpeakableSchema("/books", "SSC Books", "Free SSC books.");
+    assert.equal(speakable["@type"], "WebPage");
+    assert.equal(speakable.speakable["@type"], "SpeakableSpecification");
+
+    const list = generateItemListSchema("Top Books", [
+      { name: "Book 1", url: "/resources/book-1" },
+    ]);
+    assert.equal(list["@type"], "ItemList");
+    assert.equal(list.numberOfItems, 1);
+  } finally {
+    process.env.NEXT_PUBLIC_SITE_URL = prevSiteUrl;
+    process.env.VERCEL_URL = prevVercelUrl;
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = prevProdUrl;
+  }
 });

@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { BRAND } from "@/lib/constants";
+import { getSiteBaseUrl } from "@/lib/seo-schemas";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
+import { NavigationProgress } from "@/components/navigation-progress";
 
 const plusJakarta = Plus_Jakarta_Sans({
   variable: "--font-sans",
@@ -19,9 +21,7 @@ const jetBrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
-const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
-  (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "https://sscstudyprephub-rpqv.vercel.app");
+const siteUrl = getSiteBaseUrl();
 
 function parseGoogleVerification(raw?: string): string | undefined {
   if (!raw) return undefined;
@@ -37,26 +37,23 @@ const googleVerification = parseGoogleVerification(
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: `${BRAND.name} (${BRAND.shortName}) — ${BRAND.tagline}`,
-    template: `%s | ${BRAND.shortName} — ${BRAND.name}`,
+    default: `${BRAND.name} (${BRAND.shortName}) — SSC Books, PYQs & Free Typing`,
+    template: `%s | ${BRAND.shortName}`,
   },
   description:
-    "Free SSC CGL, CHSL, MTS & CPO study notes, solved TCS PYQ papers, and authentic 2,000 keystroke DEST typing simulator. 100% free PDFs on SSPH.",
+    "Free SSC CGL, CHSL, MTS & CPO books, solved 2017–2024 PYQ PDFs, roadmaps, syllabus 2026–2027 & 2,000-key DEST typing simulator on SSPH.",
   keywords: [
     "SSC CGL notes PDF free download",
     "SSC CHSL study material PDF",
-    "SSC MTS PYQ solved papers",
+    "SSC CGL previous year question papers PDF",
     "SSC CGL typing test online practice 2000 keystrokes",
     "SSC CHSL typing test 35 WPM English",
     "SSC DEST typing test simulator software",
     "touch typing course from scratch 365 chapters",
-    "home row touch typing practice free",
     "SSC preparation roadmap 90 days study plan",
-    "SSC GD current affairs PDF",
     "SSC maths formula book PDF download",
     "SSC English vocabulary blackbook PDF",
-    "SSC CPO previous year papers",
-    "SSC syllabus 2025 2026 Tier 1 Tier 2",
+    "SSC syllabus 2026 2027 Tier 1 Tier 2",
     "SSCSTUDYPREPHUB",
     "SSPH",
   ],
@@ -128,6 +125,7 @@ export default function RootLayout({
       className={`${plusJakarta.variable} ${jetBrainsMono.variable} h-full antialiased`}
     >
       <head>
+        <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLMs Knowledge Index" />
         <script
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var t=localStorage.getItem('ssph-theme');var d=t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark';}}catch(e){}})();`,
@@ -135,6 +133,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col bg-[#F8FAFC] text-[#172033]">
+        <NavigationProgress />
         <Navbar />
         <main className="flex-1">{children}</main>
         <Footer />

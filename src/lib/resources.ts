@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getAdProviderStatus } from "@/lib/ads/adapter";
 import { extractPaymentFields } from "@/lib/resource-payment";
 import { scoreResourceMatch } from "@/lib/site-search";
-import type { AccessType, ExamCategory, Prisma, ResourceType } from "@prisma/client";
+import type { Prisma, ResourceType } from "@prisma/client";
 
 /**
  * Explicitly omits `protectedFileUrl`, `storagePath`, and `adShortlinkUrl`
@@ -65,6 +65,77 @@ export type PublicResource = Omit<PublicResourceRow, "seoMetadataJson"> & {
   priceInr: number | null;
 };
 
+/** Compact cached resource entry stored under Data Cache (<2MB safe) for fast SSR & search. */
+export interface CachedCatalogEntry extends PublicResource {
+  seoSearchText: string;
+}
+
+const CATALOG_INDEX_SELECT = {
+  id: true,
+  slug: true,
+  title: true,
+  description: true,
+  shortDescription: true,
+  examCategory: true,
+  resourceType: true,
+  subject: true,
+  categoryId: true,
+  category: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+    },
+  },
+  coverImageUrl: true,
+  coverAccent: true,
+  fileFormat: true,
+  fileSizeLabel: true,
+  pageCount: true,
+  samplePageCount: true,
+  authorSource: true,
+  author: true,
+  publisher: true,
+  yearPublished: true,
+  language: true,
+  edition: true,
+  isbn: true,
+  difficulty: true,
+  tagsJson: true,
+  subjectsJson: true,
+  examRelevanceJson: true,
+  genreJson: true,
+  seoMetadataJson: true,
+  accessType: true,
+  isPublished: true,
+  isFeatured: true,
+  isDemo: true,
+  downloadCount: true,
+  viewCount: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.ResourceSelect;
+
+function toTimestampMs(value: Date | string): number {
+  return value instanceof Date ? value.getTime() : new Date(value).getTime();
+}
+
+function compactSeoSearchJson(raw: string | null | undefined): string {
+  if (!raw) return "";
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const compact: Record<string, unknown> = {};
+    if (Array.isArray(parsed.keywords)) compact.keywords = parsed.keywords.slice(0, 15);
+    if (Array.isArray(parsed.seoKeywords)) compact.seoKeywords = parsed.seoKeywords.slice(0, 15);
+    if (parsed.pyqMeta && typeof parsed.pyqMeta === "object") {
+      compact.pyqMeta = parsed.pyqMeta;
+    }
+    return JSON.stringify(compact);
+  } catch {
+    return "";
+  }
+}
+
 export function toPublicResource(row: PublicResourceRow): PublicResource {
   const { seoMetadataJson, ...rest } = row;
   const { paymentUrl, priceInr } = extractPaymentFields(seoMetadataJson);
@@ -73,6 +144,46 @@ export function toPublicResource(row: PublicResourceRow): PublicResource {
     paymentUrl,
     priceInr,
   };
+}
+
+async function fetchPublishedCatalogFromDb(): Promise<CachedCatalogEntry[]> {
+  const rows = await prisma.resource.findMany({
+    where: { isPublished: true },
+    select: CATALOG_INDEX_SELECT,
+    orderBy: [{ createdAt: "desc" }],
+  });
+
+  return rows.map((row) => {
+    const publicItem = toPublicResource(row);
+    const trimmedDesc =
+      publicItem.description.length > 260
+        ? `${publicItem.description.slice(0, 257)}...`
+        : publicItem.description;
+
+    return {
+      ...publicItem,
+      description: trimmedDesc,
+      seoSearchText: compactSeoSearchJson(row.seoMetadataJson),
+    };
+  });
+}
+
+const getCachedCatalogInner = unstable_cache(
+  fetchPublishedCatalogFromDb,
+  ["published-catalog-index-v1"],
+  { revalidate: 120, tags: ["catalog"] }
+);
+
+/**
+ * Returns the cached published resource catalog index, automatically falling back
+ * to a direct DB query if invoked outside a Next.js cache runtime (e.g. CLI scripts/tests).
+ */
+export async function getCachedPublishedCatalog(): Promise<CachedCatalogEntry[]> {
+  try {
+    return await getCachedCatalogInner();
+  } catch {
+    return fetchPublishedCatalogFromDb();
+  }
 }
 
 export interface ResourceFilterInput {
@@ -93,67 +204,56 @@ export async function listPublicResources(filters: ResourceFilterInput = {}) {
 }
 
 /**
- * Queries published public resources with PostgreSQL-safe case-insensitive,
+ * Queries cached published public resources with PostgreSQL-safe case-insensitive,
  * multi-token, and synonym-aware matching, returning both paginated items and total matched count.
  */
 export async function searchPublicResources(
   filters: ResourceFilterInput = {}
 ): Promise<{ items: PublicResource[]; totalMatched: number }> {
-  const where: Prisma.ResourceWhereInput = {
-    isPublished: true,
-  };
-
-  if (filters.exam && filters.exam !== "ALL") {
-    where.examCategory = filters.exam as ExamCategory;
-  }
-
-  if (filters.type && filters.type !== "ALL") {
-    where.resourceType = filters.type as ResourceType;
-  } else if (filters.excludeTypes?.length) {
-    where.resourceType = { notIn: filters.excludeTypes };
-  }
-
-  if (filters.access && filters.access !== "ALL") {
-    where.accessType = filters.access as AccessType;
-  }
-
-  if (filters.category && filters.category !== "ALL") {
-    where.category = { slug: filters.category };
-  }
-
-  const orderBy: Prisma.ResourceOrderByWithRelationInput[] =
-    filters.sort === "popular"
-      ? [{ downloadCount: "desc" }, { createdAt: "desc" }]
-      : [{ createdAt: "desc" }];
+  const catalog = await getCachedPublishedCatalog();
 
   const qTerm = filters.q?.trim() || "";
   const subjectTerm =
-    filters.subject && filters.subject !== "ALL" ? filters.subject.trim().toLowerCase() : "";
-  const hasTextFilter = Boolean(qTerm || subjectTerm);
+    filters.subject && filters.subject !== "ALL"
+      ? filters.subject.trim().toLowerCase()
+      : "";
   const takeLimit = filters.take ?? 60;
 
-  const rawItems = await prisma.resource.findMany({
-    where,
-    select: PUBLIC_RESOURCE_SELECT,
-    orderBy,
-    ...(hasTextFilter ? {} : { take: takeLimit }),
+  let filtered = catalog.filter((item) => {
+    if (filters.exam && filters.exam !== "ALL" && item.examCategory !== filters.exam) {
+      return false;
+    }
+    if (filters.type && filters.type !== "ALL") {
+      if (item.resourceType !== filters.type) return false;
+    } else if (filters.excludeTypes?.length) {
+      if (filters.excludeTypes.includes(item.resourceType)) return false;
+    }
+    if (filters.access && filters.access !== "ALL" && item.accessType !== filters.access) {
+      return false;
+    }
+    if (filters.category && filters.category !== "ALL" && item.category.slug !== filters.category) {
+      return false;
+    }
+    if (subjectTerm) {
+      const subMatch =
+        item.subject.toLowerCase().includes(subjectTerm) ||
+        (item.subjectsJson?.toLowerCase().includes(subjectTerm) ?? false);
+      if (!subMatch) return false;
+    }
+    return true;
   });
 
-  let matchedRows = rawItems;
-
-  if (subjectTerm) {
-    matchedRows = matchedRows.filter(
-      (item) =>
-        item.subject.toLowerCase().includes(subjectTerm) ||
-        (item.subjectsJson?.toLowerCase().includes(subjectTerm) ?? false)
-    );
-  }
-
   if (qTerm) {
-    const scored = matchedRows
+    const scored = filtered
       .map((item) => ({
         item,
-        score: scoreResourceMatch(item, qTerm),
+        score: scoreResourceMatch(
+          {
+            ...item,
+            seoMetadataJson: item.seoSearchText,
+          },
+          qTerm
+        ),
       }))
       .filter((entry) => entry.score > 0);
 
@@ -162,27 +262,39 @@ export async function searchPublicResources(
       if (filters.sort === "popular") {
         return (
           b.item.downloadCount - a.item.downloadCount ||
-          b.item.createdAt.getTime() - a.item.createdAt.getTime()
+          toTimestampMs(b.item.createdAt) - toTimestampMs(a.item.createdAt)
         );
       }
-      return b.item.createdAt.getTime() - a.item.createdAt.getTime();
+      return toTimestampMs(b.item.createdAt) - toTimestampMs(a.item.createdAt);
     });
 
-    matchedRows = scored.map((entry) => entry.item);
+    filtered = scored.map((entry) => entry.item);
+  } else {
+    filtered = [...filtered].sort((a, b) => {
+      if (filters.sort === "popular") {
+        return (
+          b.downloadCount - a.downloadCount ||
+          toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt)
+        );
+      }
+      return toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt);
+    });
   }
 
-  const totalMatched = matchedRows.length;
-  const sliced = hasTextFilter ? matchedRows.slice(0, takeLimit) : matchedRows;
-
-  const items = sliced.map((item) => {
-    const publicItem = toPublicResource(item);
+  const totalMatched = filtered.length;
+  const items: PublicResource[] = filtered.slice(0, takeLimit).map((entry) => {
+    const { seoSearchText: _seoSearchText, ...publicFields } = entry;
+    void _seoSearchText;
     const previewDesc =
-      publicItem.shortDescription ||
-      (publicItem.description.length > 220
-        ? `${publicItem.description.slice(0, 217)}...`
-        : publicItem.description);
+      publicFields.shortDescription ||
+      (publicFields.description.length > 220
+        ? `${publicFields.description.slice(0, 217)}...`
+        : publicFields.description);
+
     return {
-      ...publicItem,
+      ...publicFields,
+      createdAt: new Date(publicFields.createdAt),
+      updatedAt: new Date(publicFields.updatedAt),
       description: previewDesc,
     };
   });
@@ -247,14 +359,8 @@ export async function listPyqCatalog(filters: {
   pageSize?: number;
 } = {}): Promise<PyqCatalogResult> {
   const pageSize = Math.max(12, Math.min(48, filters.pageSize ?? 24));
-  const rawRows = await prisma.resource.findMany({
-    where: {
-      isPublished: true,
-      resourceType: "PYQ",
-    },
-    select: PUBLIC_RESOURCE_SELECT,
-    orderBy: [{ yearPublished: "desc" }, { createdAt: "desc" }],
-  });
+  const catalog = await getCachedPublishedCatalog();
+  const rawRows = catalog.filter((r) => r.resourceType === "PYQ");
 
   const examCountsMap = new Map<string, number>();
   for (const row of rawRows) {
@@ -311,7 +417,10 @@ export async function listPyqCatalog(filters: {
     if (selectedAccess !== "ALL" && row.accessType !== selectedAccess) {
       return false;
     }
-    if (qTrimmed && scoreResourceMatch(row, qTrimmed) <= 0) {
+    if (
+      qTrimmed &&
+      scoreResourceMatch({ ...row, seoMetadataJson: row.seoSearchText }, qTrimmed) <= 0
+    ) {
       return false;
     }
     return true;
@@ -333,7 +442,7 @@ export async function listPyqCatalog(filters: {
     filtered.sort(
       (a, b) =>
         (b.yearPublished ?? 0) - (a.yearPublished ?? 0) ||
-        b.createdAt.getTime() - a.createdAt.getTime()
+        toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt)
     );
   }
 
@@ -342,15 +451,18 @@ export async function listPyqCatalog(filters: {
   const page = Math.max(1, Math.min(totalPages, filters.page ?? 1));
   const start = (page - 1) * pageSize;
 
-  const items = filtered.slice(start, start + pageSize).map((row) => {
-    const publicItem = toPublicResource(row);
+  const items: PublicResource[] = filtered.slice(start, start + pageSize).map((row) => {
+    const { seoSearchText: _seoSearchText, ...publicFields } = row;
+    void _seoSearchText;
     const previewDesc =
-      publicItem.shortDescription ||
-      (publicItem.description.length > 220
-        ? `${publicItem.description.slice(0, 217)}...`
-        : publicItem.description);
+      publicFields.shortDescription ||
+      (publicFields.description.length > 220
+        ? `${publicFields.description.slice(0, 217)}...`
+        : publicFields.description);
     return {
-      ...publicItem,
+      ...publicFields,
+      createdAt: new Date(publicFields.createdAt),
+      updatedAt: new Date(publicFields.updatedAt),
       description: previewDesc,
     };
   });
@@ -376,10 +488,10 @@ export const getCachedActiveCategories = unstable_cache(
       select: { id: true, name: true, slug: true },
     }),
   ["active-categories"],
-  { revalidate: 300 }
+  { revalidate: 300, tags: ["catalog"] }
 );
 
-export const getPublicResourceDetailBySlug = cache(async (slug: string) => {
+async function fetchPublicResourceDetailRaw(slug: string) {
   const resource = await prisma.resource.findUnique({
     where: { slug },
     select: {
@@ -393,7 +505,6 @@ export const getPublicResourceDetailBySlug = cache(async (slug: string) => {
     return null;
   }
 
-  // Return boolean flags & sanitized ad status without leaking storage origins or Drive IDs
   const { adShortlinkUrl, sampleStoragePath, seoMetadataJson, ...rest } = resource;
   const { paymentUrl, priceInr } = extractPaymentFields(seoMetadataJson);
   return {
@@ -404,4 +515,24 @@ export const getPublicResourceDetailBySlug = cache(async (slug: string) => {
     hasSamplePreview: Boolean(sampleStoragePath),
     adProvider: getAdProviderStatus(adShortlinkUrl),
   };
+}
+
+const getCachedDetailInner = unstable_cache(
+  fetchPublicResourceDetailRaw,
+  ["public-resource-detail-v1"],
+  { revalidate: 180, tags: ["catalog"] }
+);
+
+export const getPublicResourceDetailBySlug = cache(async (slug: string) => {
+  try {
+    const detail = await getCachedDetailInner(slug);
+    if (!detail) return null;
+    return {
+      ...detail,
+      createdAt: new Date(detail.createdAt),
+      updatedAt: new Date(detail.updatedAt),
+    };
+  } catch {
+    return fetchPublicResourceDetailRaw(slug);
+  }
 });

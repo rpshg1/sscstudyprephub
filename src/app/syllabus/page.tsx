@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Card } from "@/components/ui/primitives";
-import { ensureSyllabusCategory } from "@/lib/resources";
 import { ResourceCatalogSection } from "@/components/resource-catalog-section";
 import {
   generateBreadcrumbSchema,
@@ -12,16 +11,16 @@ import { BRAND } from "@/lib/constants";
 const baseUrl = getSiteBaseUrl();
 
 export const metadata: Metadata = {
-  title: "SSC Exam Syllabus 2025-2026 — CGL, CHSL, MTS, CPO & GD Pattern + PDFs | SSPH",
+  title: "SSC Exam Syllabus 2026–2027 — CGL, CHSL, MTS & CPO Pattern",
   description:
-    "Official SSC CGL, CHSL, MTS & CPO Tier-1 and Tier-2 syllabus breakdown, topic weightage, negative marking rules, and free PDFs on SSPH.",
+    "Official SSC CGL, CHSL, MTS & CPO Tier-I and Tier-II 2026–2027 syllabus breakdown, topic weightage, negative marking rules & free PDFs on SSPH.",
   keywords: [
-    "SSC CGL syllabus 2025 2026 Tier 1 Tier 2 PDF",
+    "SSC CGL syllabus 2026 2027 Tier 1 Tier 2 PDF",
     "SSC CHSL syllabus topic wise PDF download",
     "SSC MTS syllabus and exam pattern PDF",
     "SSC CPO syllabus Paper 1 Paper 2",
     "SSC GD Constable syllabus in Hindi English PDF",
-    "SSC exam negative marking scheme 2025",
+    "SSC exam negative marking scheme 2026 2027",
     "SSC CGL DEST typing test syllabus",
     "SSC quantitative aptitude syllabus topicwise",
   ],
@@ -29,7 +28,7 @@ export const metadata: Metadata = {
     canonical: "/syllabus",
   },
   openGraph: {
-    title: "SSC Exam Syllabus 2025-2026 — Tier-I & Tier-II Pattern + PDFs | SSPH",
+    title: "SSC Exam Syllabus 2026–2027 — Tier-I & Tier-II Pattern + PDFs | SSPH",
     description:
       "Detailed topic-wise syllabus, examination scheme, and downloadable syllabus PDFs for SSC CGL, CHSL, MTS, CPO, and GD.",
     url: `${baseUrl}/syllabus`,
@@ -45,7 +44,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "SSC Exam Syllabus 2025-2026 | SSPH",
+    title: "SSC Exam Syllabus 2026–2027 | SSPH",
     description:
       "Detailed topic-wise syllabus and exam schemes for SSC CGL, CHSL, MTS, and CPO.",
     images: [`${baseUrl}/og-image.png`],
@@ -108,7 +107,6 @@ export default async function SyllabusPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await ensureSyllabusCategory().catch(() => {});
   const sp = await searchParams;
 
   const breadcrumbs = generateBreadcrumbSchema([

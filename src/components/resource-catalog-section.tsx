@@ -59,7 +59,7 @@ export async function ResourceCatalogSection({
       type,
       access,
       sort,
-      take: q.trim() ? 120 : 100,
+      take: basePath === "/library" ? (q.trim() ? 36 : 24) : 60,
     }),
   ]);
 
@@ -166,7 +166,7 @@ export async function ResourceCatalogSection({
         </div>
       )}
 
-      <div className="mt-6 flex items-center justify-between text-xs font-medium text-slate-500">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500">
         <span className="inline-flex items-center gap-1.5">
           <BookOpen className="h-4 w-4 text-[#2563EB]" />
           Showing <strong className="text-[#101B33]">{resources.length}</strong>
@@ -175,6 +175,14 @@ export async function ResourceCatalogSection({
           ) : null}{" "}
           matching items
         </span>
+        {totalMatched > resources.length && q.trim() && (
+          <Link
+            href={`/pyqs?q=${encodeURIComponent(q.trim())}`}
+            className="font-semibold text-[#2563EB] hover:underline"
+          >
+            Browse all matching PYQs with filters &rarr;
+          </Link>
+        )}
       </div>
 
       {resources.length === 0 && quickMatches.length === 0 ? (

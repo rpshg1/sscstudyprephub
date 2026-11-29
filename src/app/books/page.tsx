@@ -10,9 +10,9 @@ import { BRAND } from "@/lib/constants";
 const baseUrl = getSiteBaseUrl();
 
 export const metadata: Metadata = {
-  title: "SSC Books — Free Preparation Books & Reference PDFs | SSPH",
+  title: "SSC Preparation Books & Study Notes PDFs (Free 2026–2027)",
   description:
-    "Download free SSC CGL, CHSL, MTS & CPO preparation books, notes, and formula handbooks for Maths, English, Reasoning, and Static GK on SSPH.",
+    "Download free SSC CGL, CHSL, MTS & CPO preparation books, study notes, and formula handbooks for Maths, English, Reasoning & Static GK on SSPH.",
   keywords: [
     "SSC CGL books PDF free download",
     "SSC CHSL preparation books PDF",
@@ -24,13 +24,13 @@ export const metadata: Metadata = {
     "Blackbook of English vocabulary PDF",
     "Neetu Singh English volume 1 2 PDF",
     "Rakesh Yadav class notes maths PDF",
-    "SSC MTS study books free",
+    "SSC MTS study books free 2026 2027",
   ],
   alternates: {
     canonical: "/books",
   },
   openGraph: {
-    title: "SSC Books — Free Preparation Books & Reference PDFs | SSPH",
+    title: "SSC Preparation Books & Study Notes PDFs (Free 2026–2027) | SSPH",
     description:
       "Curated library of standard preparation textbooks and subject compendiums for SSC CGL, CHSL, MTS, and CPO aspirants.",
     url: `${baseUrl}/books`,
@@ -46,9 +46,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "SSC Books — Free Preparation Books & Reference PDFs | SSPH",
+    title: "SSC Preparation Books & Reference PDFs | SSPH",
     description:
-      "Curated library of standard preparation textbooks for SSC CGL, CHSL, MTS, and CPO aspirants.",
+      "Download free SSC CGL, CHSL, MTS & CPO preparation books and formula notes on SSPH.",
     images: [`${baseUrl}/og-image.png`],
   },
 };

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -11,15 +12,31 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { prisma } from "@/lib/prisma";
-import { listPublicResources } from "@/lib/resources";
-import { BRAND, EXAM_OPTIONS, HOME_FAQS, SOCIAL_LINKS } from "@/lib/constants";
+import { getCachedPublishedCatalog, listPublicResources } from "@/lib/resources";
+import { BRAND, EXAM_OPTIONS, HOME_FAQS } from "@/lib/constants";
+import {
+  generateFaqSchema,
+  generateItemListSchema,
+  generateOrganizationSchema,
+  generateSpeakableSchema,
+  generateWebSiteSchema,
+  getSiteBaseUrl,
+} from "@/lib/seo-schemas";
 import { Badge, Card } from "@/components/ui/primitives";
 import { SearchBar } from "@/components/search-bar";
 import { ResourceCard } from "@/components/resource-card";
 import { TelegramIcon, InstagramIcon, YouTubeIcon } from "@/components/social-icons";
 
 export const revalidate = 60;
+
+export const metadata: Metadata = {
+  title: {
+    absolute: `${BRAND.name} (${BRAND.shortName}) — SSC Books, PYQs & Free Typing`,
+  },
+  description:
+    "Free SSC CGL, CHSL, MTS & CPO books, 325+ solved 2017–2024 PYQ PDFs, roadmaps, syllabus 2026–2027 & 2,000-key DEST typing simulator on SSPH.",
+  alternates: { canonical: "/" },
+};
 
 const QUICK_CATEGORIES = [
   {
@@ -49,84 +66,46 @@ const QUICK_CATEGORIES = [
 ] as const;
 
 export default async function HomePage() {
-  const [popularResources, latestResources, totalResourcesCount] =
-    await Promise.all([
-      listPublicResources({
-        sort: "popular",
-        excludeTypes: ["ROADMAP"],
-        take: 4,
-      }),
-      listPublicResources({
-        sort: "newest",
-        excludeTypes: ["ROADMAP"],
-        take: 4,
-      }),
-      prisma.resource.count({
-        where: { isPublished: true, resourceType: { not: "ROADMAP" } },
-      }),
-    ]);
+  const [popularResources, latestResources, cachedCatalog] = await Promise.all([
+    listPublicResources({
+      sort: "popular",
+      excludeTypes: ["ROADMAP"],
+      take: 4,
+    }),
+    listPublicResources({
+      sort: "newest",
+      excludeTypes: ["ROADMAP"],
+      take: 4,
+    }),
+    getCachedPublishedCatalog(),
+  ]);
 
-  const baseUrl =
-    process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") ||
-    "https://sscstudyprephub-rpqv.vercel.app";
+  const totalResourcesCount = cachedCatalog.filter(
+    (r) => r.resourceType !== "ROADMAP"
+  ).length;
+  const totalPyqsCount = cachedCatalog.filter(
+    (r) => r.resourceType === "PYQ"
+  ).length;
+
+  const baseUrl = getSiteBaseUrl();
 
   const structuredData = [
-    {
-      "@context": "https://schema.org",
-      "@type": "EducationalOrganization",
-      name: BRAND.name,
-      alternateName: BRAND.shortName,
-      description: BRAND.heroSubtitle,
-      url: baseUrl,
-      email: BRAND.supportEmail,
-      sameAs: [BRAND.telegramUrl, BRAND.instagramUrl, BRAND.youtubeUrl],
-      logo: {
-        "@type": "ImageObject",
-        url: `${baseUrl}/logo.png`,
-        width: 512,
-        height: 512,
-      },
-      image: `${baseUrl}/og-image.png`,
-    },
-    {
-      "@context": "https://schema.org",
-      "@type": "WebSite",
-      name: BRAND.name,
-      alternateName: [BRAND.shortName, "SSC Study Prep Hub", "sscstudyprephub-rpqv.vercel.app"],
-      url: `${baseUrl}/`,
-      publisher: {
-        "@type": "Organization",
-        name: BRAND.name,
-        url: `${baseUrl}/`,
-        sameAs: [BRAND.telegramUrl, BRAND.instagramUrl, BRAND.youtubeUrl],
-        logo: {
-          "@type": "ImageObject",
-          url: `${baseUrl}/logo.png`,
-          width: 512,
-          height: 512,
-        },
-      },
-      potentialAction: {
-        "@type": "SearchAction",
-        target: {
-          "@type": "EntryPoint",
-          urlTemplate: `${baseUrl}/library?q={search_term_string}`,
-        },
-        "query-input": "required name=search_term_string",
-      },
-    },
-    {
-      "@context": "https://schema.org",
-      "@type": "FAQPage",
-      mainEntity: HOME_FAQS.map((faq) => ({
-        "@type": "Question",
-        name: faq.question,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: faq.answer,
-        },
-      })),
-    },
+    generateOrganizationSchema(),
+    generateWebSiteSchema(),
+    generateSpeakableSchema(
+      "/",
+      `${BRAND.name} (${BRAND.shortName}) — SSC Books, PYQs & Free Typing`,
+      "Free SSC CGL, CHSL, MTS & CPO books, solved PYQ PDFs, roadmaps, syllabus 2026–2027, and official 2,000-key DEST typing simulator."
+    ),
+    generateItemListSchema(
+      "Popular SSC Preparation Books & Study Resources",
+      popularResources.map((r) => ({
+        name: r.title,
+        url: `/resources/${r.slug}`,
+        description: r.description,
+      }))
+    ),
+    generateFaqSchema(HOME_FAQS),
   ];
 
   return (
@@ -603,6 +582,88 @@ export default async function HomePage() {
                 Subscribe on YouTube
               </a>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* AI & SEARCH QUICK REFERENCE FACTS (GEO SUMMARY) */}
+      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <div className="geo-summary rounded-2xl border border-[#E2E8F0] bg-white p-6 sm:p-8 shadow-2xs dark:border-slate-800 dark:bg-[#0F172A]">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <Badge tone="blue">2026–2027 SSC Exam &amp; Typing Quick Reference</Badge>
+              <h2 className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-[#101B33] dark:text-white">
+                What Is {BRAND.name} ({BRAND.shortName})?
+              </h2>
+            </div>
+            <Link
+              href="/llms.txt"
+              className="text-xs font-semibold text-[#2563EB] hover:underline"
+            >
+              Machine-Readable Index (llms.txt) &rarr;
+            </Link>
+          </div>
+          <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            <strong>{BRAND.name} ({BRAND.shortName})</strong> is a free digital study hub providing{" "}
+            <strong>{totalResourcesCount}+ SSC PDFs</strong> including standard textbooks,{" "}
+            <strong>{totalPyqsCount}+ solved 2017–2024 PYQ shift papers</strong>, ad-free preparation
+            roadmaps, 2026–2027 exam syllabi, and a 365-chapter SSC CGL &amp; CHSL DEST touch typing simulator
+            ({baseUrl.replace(/^https?:\/\//, "")}).
+          </p>
+
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-[#E2E8F0] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  <th className="py-2 pr-4 font-semibold">Exam / Track</th>
+                  <th className="py-2 pr-4 font-semibold">Tier-I / Speed Target</th>
+                  <th className="py-2 pr-4 font-semibold">Tier-II / Error Cutoff</th>
+                  <th className="py-2 font-semibold">Direct SSPH Resource</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700 dark:divide-slate-800 dark:text-slate-300">
+                <tr>
+                  <td className="py-2.5 pr-4 font-bold text-[#101B33] dark:text-white">SSC CGL</td>
+                  <td className="py-2.5 pr-4">100 Qs / 200 Marks (60m, -0.50)</td>
+                  <td className="py-2.5 pr-4">Paper-I + Computer + 2,000 keys DEST (5% UR / 7% OBC)</td>
+                  <td className="py-2.5">
+                    <Link href="/pyqs?exam=SSC_CGL" className="font-semibold text-[#2563EB] hover:underline">
+                      CGL PYQs &amp; Books &rarr;
+                    </Link>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-bold text-[#101B33] dark:text-white">SSC CHSL</td>
+                  <td className="py-2.5 pr-4">100 Qs / 200 Marks • 35 WPM English</td>
+                  <td className="py-2.5 pr-4">Tier-II Objective + 1,750 keys / 10 min DEST (7% UR)</td>
+                  <td className="py-2.5">
+                    <Link href="/pyqs?exam=SSC_CHSL" className="font-semibold text-[#2563EB] hover:underline">
+                      CHSL PYQs &amp; Books &rarr;
+                    </Link>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-bold text-[#101B33] dark:text-white">Touch Typing &amp; DEST</td>
+                  <td className="py-2.5 pr-4">365 Progressive Lessons (8 Stages)</td>
+                  <td className="py-2.5 pr-4">Formula: [Full + (Half / 2)] / Master Words &times; 100</td>
+                  <td className="py-2.5">
+                    <Link href="/typing/exam" className="font-semibold text-[#2563EB] hover:underline">
+                      Launch DEST Simulator &rarr;
+                    </Link>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-bold text-[#101B33] dark:text-white">Roadmaps &amp; Syllabus</td>
+                  <td className="py-2.5 pr-4">90-Day &amp; 6-Month Study Plans</td>
+                  <td className="py-2.5 pr-4">100% Free Direct Download (Zero Ads)</td>
+                  <td className="py-2.5">
+                    <Link href="/roadmaps" className="font-semibold text-[#2563EB] hover:underline">
+                      Download Roadmaps &rarr;
+                    </Link>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>

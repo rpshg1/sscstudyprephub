@@ -10,11 +10,11 @@ import { BRAND } from "@/lib/constants";
 const baseUrl = getSiteBaseUrl();
 
 export const metadata: Metadata = {
-  title: "Free SSC Study Roadmaps — Direct Download (No Ads) | SSPH",
+  title: "Free SSC Study Roadmaps & Strategy Plans (2026–2027)",
   description:
-    "Download free week-by-week SSC CGL, CHSL, MTS & CPO study roadmaps, 90-day revision timetables, and daily strategy plans on SSPH.",
+    "Download free week-by-week SSC CGL, CHSL, MTS & CPO study roadmaps, 90-day revision timetables, and daily beginner study plans with zero ads on SSPH.",
   keywords: [
-    "SSC CGL preparation roadmap PDF",
+    "SSC CGL preparation roadmap PDF 2026 2027",
     "SSC CGL 6 months study plan PDF download",
     "SSC CHSL 90 days study timetable PDF",
     "SSC daily study routine for working aspirants",
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     canonical: "/roadmaps",
   },
   openGraph: {
-    title: "Free SSC Study Roadmaps — Direct Download (No Ads) | SSPH",
+    title: "Free SSC Study Roadmaps & Strategy Plans (2026–2027) | SSPH",
     description:
       "Structured week-by-week study planners, subject schedules, and Tier-I & Tier-II preparation roadmaps directly downloadable with zero ads.",
     url: `${baseUrl}/roadmaps`,

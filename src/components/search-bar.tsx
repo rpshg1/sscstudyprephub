@@ -15,6 +15,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { formatExamLabel, formatResourceTypeLabel } from "@/lib/constants";
+import { notifyNavigationStart } from "@/components/navigation-progress";
 
 interface SuggestionItem {
   slug: string;
@@ -180,6 +181,7 @@ export function SearchBar({
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setOpen(false);
+    notifyNavigationStart();
     router.push(trimmed ? `${basePath}?q=${encodeURIComponent(trimmed)}` : basePath);
   }
 

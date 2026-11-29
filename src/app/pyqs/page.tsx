@@ -4,53 +4,74 @@ import { listPyqCatalog } from "@/lib/resources";
 import {
   generateBreadcrumbSchema,
   generateFaqSchema,
+  generateItemListSchema,
   getSiteBaseUrl,
 } from "@/lib/seo-schemas";
-import { BRAND } from "@/lib/constants";
+import { BRAND, formatExamLabel } from "@/lib/constants";
 
 const baseUrl = getSiteBaseUrl();
 
-export const metadata: Metadata = {
-  title: "SSC Previous Year Question Papers (PYQs) — Solved PDFs | SSPH",
-  description:
-    "Download official TCS shift-wise SSC CGL, CHSL, MTS, CPO & GD solved papers with verified commission answer keys and math solutions on SSPH.",
-  keywords: [
-    "SSC CGL previous year question papers PDF with solution",
-    "SSC CHSL PYQ solved papers download",
-    "SSC MTS shift wise question papers PDF",
-    "SSC CPO previous year solved papers PDF",
-    "TCS pattern SSC question papers PDF",
-    "SSC GD Constable previous year papers",
-    "SSC maths chapter wise PYQ PDF",
-    "SSC English PYQ with solutions PDF",
-    "SSC reasoning solved papers download",
-  ],
-  alternates: {
-    canonical: "/pyqs",
-  },
-  openGraph: {
-    title: "SSC Previous Year Question Papers (PYQs) — Solved PDFs | SSPH",
-    description:
-      "Practice authentic TCS-pattern SSC CGL, CHSL, MTS, and CPO previous year solved shift papers with comprehensive solutions.",
-    url: `${baseUrl}/pyqs`,
-    type: "website",
-    images: [
-      {
-        url: `${baseUrl}/og-image.png`,
-        width: 1200,
-        height: 630,
-        alt: "SSC Previous Year Solved Papers (PYQs)",
-      },
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<Metadata> {
+  const sp = await searchParams;
+  const q = typeof sp.q === "string" ? sp.q.trim() : "";
+  const exam = typeof sp.exam === "string" && sp.exam !== "ALL" ? sp.exam : "";
+  const year =
+    typeof sp.year === "string" && /^\d{4}$/.test(sp.year) ? sp.year : "";
+  const tier = typeof sp.tier === "string" && sp.tier !== "ALL" ? sp.tier : "";
+
+  const examLabel = exam ? formatExamLabel(exam) : "SSC CGL, CHSL, MTS & CPO";
+  const prefixParts = [exam ? examLabel : "SSC", year, tier].filter(Boolean);
+  const title =
+    prefixParts.length > 1 || exam
+      ? `${prefixParts.join(" ")} Previous Year Question Papers (PYQs)`
+      : "SSC Previous Year Question Papers (PYQs 2017–2024)";
+
+  const description = `Download official TCS shift-wise ${examLabel}${year ? ` ${year}` : ""}${tier ? ` ${tier}` : ""} previous year solved question papers categorized by exam, year & shift on SSPH.`;
+
+  const canonicalPath =
+    exam && !year && !tier && !q
+      ? `/pyqs?exam=${encodeURIComponent(exam)}`
+      : "/pyqs";
+
+  return {
+    title,
+    description: description.slice(0, 158),
+    keywords: [
+      `${exam ? examLabel : "SSC CGL"} previous year question papers PDF`,
+      "SSC CHSL PYQ solved papers 2017 2024 download",
+      "SSC CGL Tier 1 Tier 2 shift wise question papers PDF",
+      "TCS pattern SSC question papers PDF with solutions",
+      "SSC MTS CPO GD previous year solved papers",
+      "SSC maths English reasoning PYQ PDF download",
     ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "SSC Previous Year Question Papers (PYQs) | SSPH",
-    description:
-      "Download authentic solved TCS-pattern SSC CGL, CHSL, and MTS shift papers.",
-    images: [`${baseUrl}/og-image.png`],
-  },
-};
+    alternates: { canonical: canonicalPath },
+    robots: q ? { index: false, follow: true } : { index: true, follow: true },
+    openGraph: {
+      title: `${title} | SSPH`,
+      description: description.slice(0, 158),
+      url: `${baseUrl}${canonicalPath}`,
+      type: "website",
+      images: [
+        {
+          url: `${baseUrl}/og-image.png`,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${title} | SSPH`,
+      description: description.slice(0, 158),
+      images: [`${baseUrl}/og-image.png`],
+    },
+  };
+}
 
 const PYQS_FAQS = [
   {
@@ -59,9 +80,9 @@ const PYQS_FAQS = [
       "TCS frequently repeats question concepts, idioms, grammar rules, and mathematical problem archetypes across SSC shifts. Practicing authentic PYQs familiarizes you with time management, question distribution, and the exact difficulty level of Tier-I and Tier-II.",
   },
   {
-    question: "How many years of PYQs should I solve for SSC CGL 2025/2026?",
+    question: "How many years of PYQs should I solve for SSC CGL 2026/2027?",
     answer:
-      "Aspirants are strongly recommended to solve all TCS-conducted shifts from 2018 to the most recent exam cycle. This gives you coverage of over 6,000+ authentic questions across Mathematics, English, Reasoning, and General Awareness.",
+      "Aspirants are strongly recommended to solve all TCS-conducted shifts from 2017–2024 to the latest cycle. This covers over 6,000+ authentic questions across Quantitative Aptitude, English Comprehension, Reasoning, and General Awareness.",
   },
   {
     question: "Are solutions and answer keys included with the PYQ PDFs?",
@@ -117,7 +138,14 @@ export default async function PyqsPage({
   };
 
   const faqSchema = generateFaqSchema(PYQS_FAQS);
-  const schemas = [breadcrumbs, collectionSchema, faqSchema];
+  const itemListSchema = generateItemListSchema(
+    "Solved SSC Previous Year Question Papers",
+    catalog.items.slice(0, 12).map((item) => ({
+      name: item.title,
+      url: `/resources/${item.slug}`,
+    }))
+  );
+  const schemas = [breadcrumbs, collectionSchema, itemListSchema, faqSchema];
 
   return (
     <>

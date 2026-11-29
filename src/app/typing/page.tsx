@@ -10,9 +10,9 @@ import {
 const baseUrl = getSiteBaseUrl();
 
 export const metadata: Metadata = {
-  title: "Free Touch Typing Course (365+ Chapters) & SSC DEST Simulator | SSPH",
+  title: "Free Touch Typing Course (365+ Chapters) & SSC DEST Simulator",
   description:
-    "Learn touch typing from scratch with 365 daily lessons, live finger placement guides, virtual keyboard, and official SSC DEST exam simulators on SSPH.",
+    "Learn touch typing from scratch with 365 daily lessons, live finger placement guides, virtual keyboard, and official SSC CGL/CHSL DEST simulators.",
   keywords: [
     "touch typing course free 365 chapters",
     "SSC CGL typing test online practice",

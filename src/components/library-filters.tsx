@@ -1,5 +1,6 @@
 "use client";
 
+import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 import {
@@ -9,6 +10,7 @@ import {
   SUBSCRIPTIONS_ENABLED,
 } from "@/lib/constants";
 import { Button, Select } from "@/components/ui/primitives";
+import { notifyNavigationStart } from "@/components/navigation-progress";
 
 interface CategoryOption {
   id: string;
@@ -39,6 +41,7 @@ export function LibraryFilters({
   hideCategoryFilter?: boolean;
 }) {
   const router = useRouter();
+  const [isPending, startTransition] = useTransition();
 
   function updateFilter(patch: Partial<FilterState>) {
     const next = { ...state, ...patch };
@@ -54,11 +57,18 @@ export function LibraryFilters({
     if (next.access && next.access !== "ALL") params.set("access", next.access);
     if (next.sort && next.sort !== "newest") params.set("sort", next.sort);
     const qs = params.toString();
-    router.push(qs ? `${basePath}?${qs}` : basePath);
+    notifyNavigationStart();
+    startTransition(() => {
+      router.push(qs ? `${basePath}?${qs}` : basePath);
+    });
   }
 
   return (
-    <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-2xs">
+    <div
+      className={`rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-2xs transition-opacity ${
+        isPending ? "opacity-75" : ""
+      }`}
+    >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-600">

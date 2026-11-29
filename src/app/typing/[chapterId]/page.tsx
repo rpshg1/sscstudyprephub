@@ -25,8 +25,8 @@ export async function generateMetadata({
   const canonicalUrl = `/typing/${chapter.id}`;
 
   return {
-    title: `Chapter ${chapter.id}: ${chapter.title} — Stage ${chapter.stageNumber} | SSPH Touch Typing`,
-    description: chapter.description,
+    title: `Typing Ch. ${chapter.id}: ${chapter.title} (Stage ${chapter.stageNumber})`,
+    description: `${chapter.description.slice(0, 148)}`.trim(),
     keywords: [
       `touch typing chapter ${chapter.id}`,
       `stage ${chapter.stageNumber} typing practice`,

@@ -3,7 +3,6 @@ import Link from "next/link";
 import {
   ArrowRight,
   Award,
-  BookOpen,
   CheckCircle2,
   Clock,
   HelpCircle,
@@ -22,9 +21,9 @@ import {
 const baseUrl = getSiteBaseUrl();
 
 export const metadata: Metadata = {
-  title: "SSC CGL & CHSL DEST Typing Test Rules: Error Calculation & Cutoff",
+  title: "SSC CGL & CHSL DEST Typing Rules: Error Formula & Cutoff 2026",
   description:
-    "Official SSC CGL & CHSL DEST typing rules: 2000 keystrokes in 15 mins, error calculation formula, full/half mistakes breakdown, backspace rules & cutoffs.",
+    "Official SSC CGL & CHSL DEST typing rules 2026–2027: 2,000 keystrokes in 15 mins, error percentage formula, full/half mistakes & category cutoffs.",
   keywords: [
     "ssc dest typing test rules",
     "ssc typing test error calculation formula",
@@ -266,7 +265,7 @@ export default function DestRulesPage() {
               </h3>
               <ul className="mt-3 space-y-2 text-xs text-slate-700 dark:text-slate-300 list-disc list-inside">
                 <li><strong>Omission of a word:</strong> Skipping any word or number present in the master passage.</li>
-                <li><strong>Substitution of a word:</strong> Typing a different word instead of the correct word (e.g., typing <em>"there"</em> instead of <em>"their"</em>).</li>
+                <li><strong>Substitution of a word:</strong> Typing a different word instead of the correct word (e.g., typing <em>&ldquo;there&rdquo;</em> instead of <em>&ldquo;their&rdquo;</em>).</li>
                 <li><strong>Addition of a word:</strong> Typing any word or figure not present in the master text.</li>
               </ul>
             </Card>
@@ -277,10 +276,10 @@ export default function DestRulesPage() {
                 Half Mistakes (50% Penalty)
               </h3>
               <ul className="mt-3 space-y-2 text-xs text-slate-700 dark:text-slate-300 list-disc list-inside">
-                <li><strong>Spacing Error:</strong> Missing space between words (e.g., <em>"infront"</em> instead of <em>"in front"</em>) or extra space inside a word.</li>
-                <li><strong>Capitalization Error:</strong> Typing uppercase instead of lowercase, or vice-versa (e.g., <em>"india"</em> instead of <em>"India"</em>).</li>
+                <li><strong>Spacing Error:</strong> Missing space between words (e.g., <em>&ldquo;infront&rdquo;</em> instead of <em>&ldquo;in front&rdquo;</em>) or extra space inside a word.</li>
+                <li><strong>Capitalization Error:</strong> Typing uppercase instead of lowercase, or vice-versa (e.g., <em>&ldquo;india&rdquo;</em> instead of <em>&ldquo;India&rdquo;</em>).</li>
                 <li><strong>Punctuation Error:</strong> Missing or wrongly typed full stop (.), comma (,), semicolon (;), etc.</li>
-                <li><strong>Transposition:</strong> Inverting adjacent characters within a word (e.g., typing <em>"recieve"</em> instead of <em>"receive"</em>).</li>
+                <li><strong>Transposition:</strong> Inverting adjacent characters within a word (e.g., typing <em>&ldquo;recieve&rdquo;</em> instead of <em>&ldquo;receive&rdquo;</em>).</li>
               </ul>
             </Card>
           </div>
