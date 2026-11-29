@@ -110,7 +110,7 @@ export default async function HomePage() {
         "@type": "SearchAction",
         target: {
           "@type": "EntryPoint",
-          urlTemplate: `${baseUrl}/books?q={search_term_string}`,
+          urlTemplate: `${baseUrl}/library?q={search_term_string}`,
         },
         "query-input": "required name=search_term_string",
       },
@@ -155,7 +155,7 @@ export default async function HomePage() {
 
             <div className="mt-8">
               <SearchBar
-                placeholder="Search books, notes and PYQs..."
+                placeholder="Search books, PYQs, roadmaps, syllabus, typing..."
                 className="mx-auto max-w-2xl"
               />
             </div>

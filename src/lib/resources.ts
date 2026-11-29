@@ -3,6 +3,7 @@ import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getAdProviderStatus } from "@/lib/ads/adapter";
 import { extractPaymentFields } from "@/lib/resource-payment";
+import { scoreResourceMatch } from "@/lib/site-search";
 import type { AccessType, ExamCategory, Prisma, ResourceType } from "@prisma/client";
 
 /**
@@ -87,19 +88,20 @@ export interface ResourceFilterInput {
 }
 
 export async function listPublicResources(filters: ResourceFilterInput = {}) {
+  const { items } = await searchPublicResources(filters);
+  return items;
+}
+
+/**
+ * Queries published public resources with PostgreSQL-safe case-insensitive,
+ * multi-token, and synonym-aware matching, returning both paginated items and total matched count.
+ */
+export async function searchPublicResources(
+  filters: ResourceFilterInput = {}
+): Promise<{ items: PublicResource[]; totalMatched: number }> {
   const where: Prisma.ResourceWhereInput = {
     isPublished: true,
   };
-
-  if (filters.q?.trim()) {
-    const term = filters.q.trim();
-    where.OR = [
-      { title: { contains: term } },
-      { description: { contains: term } },
-      { subject: { contains: term } },
-      { authorSource: { contains: term } },
-    ];
-  }
 
   if (filters.exam && filters.exam !== "ALL") {
     where.examCategory = filters.exam as ExamCategory;
@@ -115,10 +117,6 @@ export async function listPublicResources(filters: ResourceFilterInput = {}) {
     where.accessType = filters.access as AccessType;
   }
 
-  if (filters.subject && filters.subject !== "ALL") {
-    where.subject = { contains: filters.subject };
-  }
-
   if (filters.category && filters.category !== "ALL") {
     where.category = { slug: filters.category };
   }
@@ -128,14 +126,55 @@ export async function listPublicResources(filters: ResourceFilterInput = {}) {
       ? [{ downloadCount: "desc" }, { createdAt: "desc" }]
       : [{ createdAt: "desc" }];
 
-  const items = await prisma.resource.findMany({
+  const qTerm = filters.q?.trim() || "";
+  const subjectTerm =
+    filters.subject && filters.subject !== "ALL" ? filters.subject.trim().toLowerCase() : "";
+  const hasTextFilter = Boolean(qTerm || subjectTerm);
+  const takeLimit = filters.take ?? 60;
+
+  const rawItems = await prisma.resource.findMany({
     where,
     select: PUBLIC_RESOURCE_SELECT,
     orderBy,
-    take: filters.take ?? 60,
+    ...(hasTextFilter ? {} : { take: takeLimit }),
   });
 
-  return items.map((item) => {
+  let matchedRows = rawItems;
+
+  if (subjectTerm) {
+    matchedRows = matchedRows.filter(
+      (item) =>
+        item.subject.toLowerCase().includes(subjectTerm) ||
+        (item.subjectsJson?.toLowerCase().includes(subjectTerm) ?? false)
+    );
+  }
+
+  if (qTerm) {
+    const scored = matchedRows
+      .map((item) => ({
+        item,
+        score: scoreResourceMatch(item, qTerm),
+      }))
+      .filter((entry) => entry.score > 0);
+
+    scored.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (filters.sort === "popular") {
+        return (
+          b.item.downloadCount - a.item.downloadCount ||
+          b.item.createdAt.getTime() - a.item.createdAt.getTime()
+        );
+      }
+      return b.item.createdAt.getTime() - a.item.createdAt.getTime();
+    });
+
+    matchedRows = scored.map((entry) => entry.item);
+  }
+
+  const totalMatched = matchedRows.length;
+  const sliced = hasTextFilter ? matchedRows.slice(0, takeLimit) : matchedRows;
+
+  const items = sliced.map((item) => {
     const publicItem = toPublicResource(item);
     const previewDesc =
       publicItem.shortDescription ||
@@ -147,6 +186,8 @@ export async function listPublicResources(filters: ResourceFilterInput = {}) {
       description: previewDesc,
     };
   });
+
+  return { items, totalMatched };
 }
 
 export async function ensureSyllabusCategory() {
@@ -249,7 +290,7 @@ export async function listPyqCatalog(filters: {
   const availableYears = Array.from(yearsSet).sort((a, b) => b - a);
   const availableTiers = Array.from(tiersSet).sort();
 
-  const qLower = filters.q?.trim().toLowerCase() || "";
+  const qTrimmed = filters.q?.trim() || "";
   const selectedTier = filters.tier && filters.tier !== "ALL" ? filters.tier : "ALL";
   const selectedAccess = filters.access && filters.access !== "ALL" ? filters.access : "ALL";
 
@@ -270,11 +311,8 @@ export async function listPyqCatalog(filters: {
     if (selectedAccess !== "ALL" && row.accessType !== selectedAccess) {
       return false;
     }
-    if (qLower) {
-      const text = `${row.title} ${row.subject} ${row.description} ${row.edition || ""} ${row.yearPublished || ""}`.toLowerCase();
-      if (!text.includes(qLower)) {
-        return false;
-      }
+    if (qTrimmed && scoreResourceMatch(row, qTrimmed) <= 0) {
+      return false;
     }
     return true;
   });

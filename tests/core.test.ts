@@ -23,6 +23,7 @@ import {
   mergePaymentIntoSeoMetadataJson,
 } from "../src/lib/resource-payment";
 import { classifyPyqPdf } from "../src/lib/pyq-classifier";
+import { scoreResourceMatch, searchSiteQuickMatches } from "../src/lib/site-search";
 
 const prisma = new PrismaClient();
 
@@ -443,4 +444,62 @@ test("PYQ Drive classifier categorizes exam, year, tier, shift, and subject accu
   });
   assert.equal(mtsPaper.examCategory, "SSC_MTS");
   assert.equal(mtsPaper.shift, "Shift 2");
+});
+
+test("Unified site-wide search matches case-insensitively across resources, multi-word keywords, and quick tools", () => {
+  const sampleRoadmap = {
+    slug: "ssc-cgl-preparation-blueprint",
+    title: "SSC CGL Preparation Blueprint",
+    shortDescription: "90-day self-study planner for beginners",
+    description: "Complete daily timetable and strategy guide.",
+    subject: "General Strategy",
+    examCategory: "SSC_CGL",
+    resourceType: "ROADMAP",
+    accessType: "FREE",
+    edition: null,
+    yearPublished: null,
+    category: { name: "Study Roadmaps", slug: "study-roadmaps" },
+    tagsJson: JSON.stringify(["cgl", "tier 1", "tier 2", "study plan"]),
+  };
+
+  const samplePyq = {
+    slug: "ssc-cgl-2024-tier-2-18-jan-quant",
+    title: "SSC CGL 2024 Tier-II (18 Jan) Maths Solved Paper",
+    shortDescription: "Quantitative Aptitude PYQ shift paper",
+    description: "Actual TCS shift paper with detailed solutions.",
+    subject: "Quantitative Aptitude",
+    examCategory: "SSC_CGL",
+    resourceType: "PYQ",
+    accessType: "AD_SUPPORTED",
+    edition: "Tier-II",
+    yearPublished: 2024,
+    category: { name: "Previous Year Questions", slug: "previous-year-questions" },
+    seoMetadataJson: JSON.stringify({
+      keywords: ["cgl", "2024", "tier 2", "maths", "quantitative aptitude"],
+      pyqMeta: { tier: "Tier-II", year: 2024, shift: "Shift 1" },
+    }),
+  };
+
+  // Case-insensitive & synonym matching
+  assert.ok(scoreResourceMatch(sampleRoadmap, "roadmap") > 0);
+  assert.ok(scoreResourceMatch(sampleRoadmap, "ROADMAP") > 0);
+  assert.ok(scoreResourceMatch(sampleRoadmap, "cgl") > 0);
+  assert.ok(scoreResourceMatch(sampleRoadmap, "tier 2 cgl") > 0);
+
+  // Multi-word + synonym + Tier normalization matching
+  assert.ok(scoreResourceMatch(samplePyq, "cgl 2024") > 0);
+  assert.ok(scoreResourceMatch(samplePyq, "cgl tier 2 maths") > 0);
+  assert.ok(scoreResourceMatch(samplePyq, "pyq 2024") > 0);
+  assert.equal(scoreResourceMatch(samplePyq, "chsl 2019"), 0);
+
+  // Quick tools & Typing curriculum matching
+  const typingMatches = searchSiteQuickMatches("typing");
+  assert.ok(typingMatches.some((m) => m.href === "/typing"));
+  assert.ok(typingMatches.some((m) => m.href === "/typing/exam"));
+
+  const destMatches = searchSiteQuickMatches("dest 2000");
+  assert.ok(destMatches.some((m) => m.href === "/typing/exam"));
+
+  const cglQuick = searchSiteQuickMatches("cgl");
+  assert.ok(cglQuick.some((m) => m.href === "/pyqs?exam=SSC_CGL"));
 });
